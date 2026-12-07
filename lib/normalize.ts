@@ -239,13 +239,7 @@ export function telemetryFromAtlas(
   if (hood != null) next.hoodOpen = hood;
 
   if (atlasStatus.preClimateActive != null) {
-    const parsedClimate = flagOn(atlasStatus.preClimateActive);
-    next.climateOn =
-      parsedClimate ??
-      (atlasStatus.preClimateActive === "true" ||
-        atlasStatus.preClimateActive === true ||
-        atlasStatus.preClimateActive === "1" ||
-        atlasStatus.preClimateActive === 1);
+    next.climateOn = atlasStatus.preClimateActive === "true" || atlasStatus.preClimateActive === true || atlasStatus.preClimateActive === "1";
   }
 
   const panes = [

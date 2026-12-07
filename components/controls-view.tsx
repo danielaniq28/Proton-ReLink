@@ -253,7 +253,7 @@ export function ControlsView() {
                     {item.label}
                   </span>
                   <span className="block truncate text-xs text-zinc-400 mt-0.5">
-                    {sending ? "Confirming…" : item.detail}
+                    {sending ? "Sending…" : item.detail}
                   </span>
                 </div>
               </motion.button>

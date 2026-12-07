@@ -23,7 +23,6 @@ export async function GET(request: Request, { params }: Params) {
   };
   const backend: TelemetryBackend = requestedBackend || vehicle.backend || session.backend || "atlas";
   const carType = url.searchParams.get("carType") || vehicle.carType;
-  const includeFlow = url.searchParams.get("quick") !== "1";
 
   if (session.demo) {
     const state = (await readMockState()) ?? {};
@@ -33,7 +32,7 @@ export async function GET(request: Request, { params }: Params) {
   }
 
   try {
-    const payloads = await fetchStatusPayloads(session, vin, backend, includeFlow);
+    const payloads = await fetchStatusPayloads(session, vin, backend);
     const state = (await readMockState()) ?? {};
     const baseline = state[vin] ?? mockTelemetry(vehicle);
     const telemetry = telemetryFromPayloads(vin, payloads.legacy, payloads.atlas, baseline, carType, backend, payloads.flow);
