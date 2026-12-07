@@ -37,11 +37,14 @@ function messageOf(payload: ApiEnvelope | null, fallback: string): string {
 
 function succeeded(payload: ApiEnvelope | null): boolean {
   if (!payload) return false;
+  if (payload.isSuccess === false) return false;
   if (payload.isSuccess === true) return true;
   const code = payload.code;
   if (code === 0 || code === 200 || code === "0" || code === "200" || code === "0000") return true;
-  if (payload.isSuccess === false) return false;
-  if (typeof code === "number" && code >= 400) return false;
+  if (code != null && code !== "") {
+    const numeric = Number(code);
+    if (Number.isFinite(numeric) && numeric >= 400) return false;
+  }
   return payload.originData != null || payload.data != null;
 }
 
@@ -88,7 +91,7 @@ async function callProton(
   session: Session | null,
   init: RequestInit = {},
   isRetry = false,
-  timeoutMs = 12_000,
+  timeoutMs: number | null = 12_000,
 ): Promise<ApiEnvelope | null> {
   const headers = new Headers(init.headers);
   const atlas = base.includes("app-atlas");
@@ -131,7 +134,7 @@ async function callProton(
       ...init,
       headers,
       cache: "no-store",
-      signal: AbortSignal.timeout(timeoutMs),
+      ...(timeoutMs != null ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "network error";
@@ -402,8 +405,9 @@ export async function fetchStatusPayloads(
   session: Session,
   vin: string,
   backend: TelemetryBackend = "atlas",
+  includeFlow = true,
 ): Promise<{ legacy: unknown; atlas: unknown; flow: unknown }> {
-  const flowPromise = fetchVehicleFlow(session, vin);
+  const flowPromise = includeFlow ? fetchVehicleFlow(session, vin) : Promise.resolve(null);
   if (backend === "ecarx") {
     const legacy = await callProton(
       LEGACY,
@@ -469,7 +473,7 @@ export async function sendCommand(
       }),
     },
     false,
-    isClimate ? 20_000 : 12_000,
+    isClimate ? null : 12_000,
   );
   if (!succeeded(payload)) {
     throw new ProtonError(messageOf(payload, "Command was not accepted"), 400);

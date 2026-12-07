@@ -8,7 +8,6 @@ import { performAutoRelogin } from "@/lib/local-store";
 const BROADCAST_NAME = "proton_vehicle_channel";
 const COMMAND_SEND_TIMEOUT_MS = 5000;
 const COMMAND_CONFIRM_TIMEOUT_MS = 5000;
-const CLIMATE_TIMEOUT_MS = 20000;
 
 function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0 || signal?.aborted) return Promise.resolve();
@@ -329,10 +328,12 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
       carType?: string,
       backend?: string,
       signal?: AbortSignal,
+      quick = false,
     ): Promise<StatusResponse | null> => {
       const params = new URLSearchParams();
       if (carType) params.set("carType", carType);
       if (backend) params.set("backend", backend);
+      if (quick) params.set("quick", "1");
       const query = params.toString() ? `?${params.toString()}` : "";
       try {
         let response = await fetch(`/api/vehicles/${encodeURIComponent(vin)}/status${query}`, {
@@ -539,26 +540,30 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
       };
 
       const isClimateAction = action === "climate_on" || action === "climate_off";
-      const sendTimeoutMs = isClimateAction ? CLIMATE_TIMEOUT_MS : COMMAND_SEND_TIMEOUT_MS;
-      const confirmTimeoutMs = isClimateAction ? CLIMATE_TIMEOUT_MS : COMMAND_CONFIRM_TIMEOUT_MS;
+      const sendTimeoutMs = isClimateAction ? null : COMMAND_SEND_TIMEOUT_MS;
+      const confirmTimeoutMs = isClimateAction ? null : COMMAND_CONFIRM_TIMEOUT_MS;
 
       const sendController = new AbortController();
       const onParentAbort = () => sendController.abort();
       commandController.signal.addEventListener("abort", onParentAbort, { once: true });
-      const sendTimeout = window.setTimeout(() => sendController.abort(), sendTimeoutMs);
+      const sendTimeout =
+        sendTimeoutMs != null
+          ? window.setTimeout(() => sendController.abort(), sendTimeoutMs)
+          : null;
 
       const verifyConfirmedOnce = async (): Promise<StatusResponse | null> => {
         if (action === "horn") return null;
         const checkController = new AbortController();
         const onAbort = () => checkController.abort();
         commandController.signal.addEventListener("abort", onAbort, { once: true });
-        const checkTimer = window.setTimeout(() => checkController.abort(), 3000);
+        const checkTimer = window.setTimeout(() => checkController.abort(), 4000);
         try {
           const statusData = await fetchStatusPayload(
             targetVin,
             targetCarType,
             targetBackend,
             checkController.signal,
+            true,
           );
           if (
             statusData?.telemetry &&
@@ -621,12 +626,12 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
               applyConfirmedStatus(lateConfirm);
               return;
             }
-            const timeoutSec = Math.round(sendTimeoutMs / 1000);
+            const timeoutSec = Math.round((sendTimeoutMs ?? COMMAND_SEND_TIMEOUT_MS) / 1000);
             throw new Error(`Command failed — timed out after ${timeoutSec}s waiting for gateway response`);
           }
           throw err;
         } finally {
-          window.clearTimeout(sendTimeout);
+          if (sendTimeout != null) window.clearTimeout(sendTimeout);
           commandController.signal.removeEventListener("abort", onParentAbort);
         }
 
@@ -671,28 +676,33 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        // Wait and poll vehicle status until the physical state change is confirmed or timeout elapses
-        const confirmDeadline = Date.now() + confirmTimeoutMs;
+        // Wait and poll vehicle status until the physical state change is confirmed (or timeout elapses for non-climate commands)
+        const confirmDeadline = confirmTimeoutMs != null ? Date.now() + confirmTimeoutMs : null;
         let confirmedData: StatusResponse | null = null;
         let lastPollAt = 0;
 
-        while (Date.now() < confirmDeadline) {
+        while (confirmDeadline == null || Date.now() < confirmDeadline) {
           const sinceLastPoll = lastPollAt === 0 ? 0 : Date.now() - lastPollAt;
-          const waitDuration = lastPollAt === 0 ? 0 : Math.max(0, 900 - sinceLastPoll);
-          const remaining = confirmDeadline - Date.now();
-          if (remaining <= 0) break;
+          const minInterval = confirmDeadline == null ? 1200 : 900;
+          const waitDuration = lastPollAt === 0 ? 0 : Math.max(0, minInterval - sinceLastPoll);
 
-          if (waitDuration > 0) {
-            const actualWait = remaining > waitDuration + 400 ? waitDuration : Math.max(0, remaining - 400);
-            if (actualWait > 0) {
-              await waitMs(actualWait, commandController.signal);
+          if (confirmDeadline != null) {
+            const remaining = confirmDeadline - Date.now();
+            if (remaining <= 0) break;
+            if (waitDuration > 0) {
+              const actualWait = remaining > waitDuration + 400 ? waitDuration : Math.max(0, remaining - 400);
+              if (actualWait > 0) {
+                await waitMs(actualWait, commandController.signal);
+              }
             }
+          } else if (waitDuration > 0) {
+            await waitMs(waitDuration, commandController.signal);
           }
           if (commandRunId !== commandGeneration.current || commandController.signal.aborted) {
             return;
           }
 
-          const pollBudget = Math.max(400, confirmDeadline - Date.now());
+          const pollBudget = confirmDeadline != null ? Math.max(400, confirmDeadline - Date.now()) : 8000;
           const pollController = new AbortController();
           const onPollParentAbort = () => pollController.abort();
           commandController.signal.addEventListener("abort", onPollParentAbort, { once: true });
@@ -704,6 +714,7 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
               targetCarType,
               targetBackend,
               pollController.signal,
+              true,
             );
             if (
               statusData?.telemetry &&
@@ -723,7 +734,7 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (!confirmedData) {
-          const timeoutSec = Math.round(confirmTimeoutMs / 1000);
+          const timeoutSec = Math.round((confirmTimeoutMs ?? COMMAND_CONFIRM_TIMEOUT_MS) / 1000);
           throw new Error(`Command failed — no change confirmed within ${timeoutSec}s`);
         }
 
