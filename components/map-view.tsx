@@ -8,9 +8,9 @@ export function MapView() {
   const { vehicle, telemetry, refresh } = useVehicle();
   if (!vehicle || !telemetry) return <div className="h-80 animate-pulse rounded-3xl bg-white/5" />;
 
-  const pad = 0.012;
+  const pad = 0.003;
   const bbox = `${telemetry.longitude - pad},${telemetry.latitude - pad},${telemetry.longitude + pad},${telemetry.latitude + pad}`;
-  const src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${telemetry.latitude}%2C${telemetry.longitude}`;
+  const src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik`;
   const maps = `https://www.google.com/maps/search/?api=1&query=${telemetry.latitude},${telemetry.longitude}`;
   const updated = formatDateTime(telemetry.updatedAt);
 
@@ -43,9 +43,24 @@ export function MapView() {
           initial={{ opacity: 0, scale: 0.99 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-          className="overflow-hidden rounded-2xl sm:rounded-3xl border border-white/[0.08]"
+          className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-white/[0.08]"
         >
-          <iframe title="Vehicle location" src={src} className="h-64 w-full sm:h-[400px] [filter:grayscale(1)_invert(0.92)_contrast(0.9)]" />
+          <iframe title="Vehicle location" src={src} className="block h-64 w-full sm:h-[400px] [filter:grayscale(1)_invert(0.92)_contrast(0.9)]" />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            <span className="absolute top-1/2 left-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-500/70 ring-4 ring-red-500/25" />
+            <svg
+              viewBox="0 0 28 36"
+              className="absolute top-1/2 left-1/2 h-10 w-8 -translate-x-1/2 -translate-y-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.7)]"
+            >
+              <path
+                d="M14 1.5C7.1 1.5 1.5 7.1 1.5 14c0 8.6 10.6 18.8 11.9 20a.9.9 0 0 0 1.2 0c1.3-1.2 11.9-11.4 11.9-20C26.5 7.1 20.9 1.5 14 1.5Z"
+                fill="#ef4444"
+                stroke="#ffffff"
+                strokeWidth="1.5"
+              />
+              <circle cx="14" cy="14" r="4.5" fill="#ffffff" />
+            </svg>
+          </div>
         </motion.div>
 
         <motion.a

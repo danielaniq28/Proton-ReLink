@@ -248,7 +248,7 @@ function CommandStatusFloating() {
 function Frame() {
   const router = useRouter();
   const { path, go } = useDashboardNav();
-  const { vehicle, vehicles, telemetry, selectVehicle, demo, warning, refresh } = useVehicle();
+  const { vehicle, vehicles, telemetry, selectVehicle, demo, warning, refreshIfStale } = useVehicle();
   const [signingOut, setSigningOut] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
 
@@ -262,16 +262,16 @@ function Frame() {
     }
   }, []);
 
-  // Automatically refresh vehicle status when switching across tabs
+  // Refresh vehicle status when switching tabs only if stale (>10s)
   const lastPathRef = useRef(path);
   useEffect(() => {
     if (lastPathRef.current !== path) {
       lastPathRef.current = path;
       if (vehicle) {
-        void refresh();
+        void refreshIfStale();
       }
     }
-  }, [path, vehicle, refresh]);
+  }, [path, vehicle, refreshIfStale]);
 
   async function logout() {
     if (signingOut) return;
@@ -279,6 +279,7 @@ function Frame() {
     try {
       try {
         window.localStorage.removeItem("pl_last_status");
+        window.localStorage.removeItem("pl_cached_garage");
       } catch {}
       try {
         await clearStoredCredentials();

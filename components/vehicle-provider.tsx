@@ -52,6 +52,7 @@ type VehicleContextValue = {
   commandAction: ControlAction | null;
   selectVehicle: (vin: string) => Promise<void>;
   refresh: () => Promise<void>;
+  refreshIfStale: () => Promise<void>;
   send: (action: ControlAction, temperature?: number, minutes?: number) => Promise<void>;
   setTargetTemp: (value: number) => void;
   setClimateMinutes: (value: number) => void;
@@ -60,6 +61,54 @@ type VehicleContextValue = {
 
 const VehicleContext = createContext<VehicleContextValue | null>(null);
 const STATUS_CACHE = "pl_last_status";
+const GARAGE_CACHE = "pl_cached_garage";
+
+type CachedGarage = {
+  vehicles: Vehicle[];
+  selectedVin: string | null;
+  demo: boolean;
+  savedAt: number;
+};
+
+function readCachedGarage(): CachedGarage | null {
+  try {
+    const raw = window.localStorage.getItem(GARAGE_CACHE);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedGarage;
+    if (!Array.isArray(parsed?.vehicles) || parsed.vehicles.length === 0) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedGarage(data: CachedGarage) {
+  try {
+    window.localStorage.setItem(GARAGE_CACHE, JSON.stringify(data));
+  } catch {
+    /* private mode can block storage */
+  }
+}
+
+function clearCachedDashboard() {
+  try {
+    window.localStorage.removeItem(STATUS_CACHE);
+    window.localStorage.removeItem(GARAGE_CACHE);
+  } catch {}
+}
+
+function resolveVehiclePlates(list: Vehicle[]): Vehicle[] {
+  return list.map((v) => {
+    let plate = v.plate;
+    if (!plate) {
+      try {
+        const stored = window.localStorage.getItem(`pl_plate_${v.vin}`);
+        if (stored) plate = stored;
+      } catch {}
+    }
+    return { ...v, plate };
+  });
+}
 
 function readCachedStatus(vin: string): Telemetry | null {
   try {
@@ -105,6 +154,8 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
   const statusGeneration = useRef(0);
   const pendingRef = useRef<ControlAction | null>(null);
   const verificationTimers = useRef<number[]>([]);
+  const lastStatusFetchRef = useRef(0);
+  const hasHydratedCacheRef = useRef(false);
 
   const clearVerificationTimers = useCallback(() => {
     verificationTimers.current.forEach((id) => window.clearTimeout(id));
@@ -203,6 +254,7 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
         };
       });
       writeCachedStatus(data.telemetry);
+      lastStatusFetchRef.current = Date.now();
       setFallback(Boolean(data.fallback));
       setWarning(data.warning);
     } catch {
@@ -218,9 +270,7 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
         if (refreshed) {
           return loadGarage();
         }
-        try {
-          window.localStorage.removeItem(STATUS_CACHE);
-        } catch {}
+        clearCachedDashboard();
         window.location.href = "/login?session_expired=1";
         return;
       }
@@ -231,49 +281,62 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
       const data = (await response.json()) as GarageResponse;
       if (!data?.vehicles || data.vehicles.length === 0 || (data.fallback && !data.demo)) {
         if (response.status === 404 && data?.error === "no_vehicles") {
-          try {
-            window.localStorage.removeItem(STATUS_CACHE);
-          } catch {}
+          clearCachedDashboard();
           window.location.href = "/login?signout=1&error=no_vehicles";
           return;
         }
         setWarning("No vehicles currently returned by Proton gateway.");
         return;
       }
-      const resolvedVehicles = data.vehicles.map((v) => {
-        let plate = v.plate;
-        if (!plate) {
-          try {
-            const stored = window.localStorage.getItem(`pl_plate_${v.vin}`);
-            if (stored) plate = stored;
-          } catch {}
-        }
-        return { ...v, plate };
-      });
+      const resolvedVehicles = resolveVehiclePlates(data.vehicles);
       setVehicles(resolvedVehicles);
       setDemo(data.demo);
       const selected = resolvedVehicles.find((item) => item.vin === data.selectedVin) ?? resolvedVehicles[0] ?? null;
       if (!selected) {
-        try {
-          window.localStorage.removeItem(STATUS_CACHE);
-        } catch {}
+        clearCachedDashboard();
         window.location.href = "/login?signout=1&error=no_vehicles";
         return;
       }
+      writeCachedGarage({
+        vehicles: resolvedVehicles,
+        selectedVin: selected.vin,
+        demo: Boolean(data.demo),
+        savedAt: Date.now(),
+      });
       setVehicle(selected);
       setWarning(data.warning);
       setFallback(Boolean(data.fallback));
       const cached = readCachedStatus(selected.vin);
-      if (cached) setTelemetry(cached);
+      if (cached) setTelemetry((curr) => curr ?? cached);
+      setLoading(false);
       await loadStatus(selected.vin, selected.carType, selected.backend);
     } catch {
-      window.location.href = "/login?signout=1&error=no_vehicles";
+      if (hasHydratedCacheRef.current) {
+        setWarning("Offline or unable to reach Proton services. Showing cached vehicle status.");
+      } else {
+        window.location.href = "/login?signout=1&error=no_vehicles";
+      }
     } finally {
       setLoading(false);
     }
-  }, [loadStatus]);
+  }, [handleSessionExpired, loadStatus]);
 
   useEffect(() => {
+    const cachedGarage = readCachedGarage();
+    if (cachedGarage) {
+      const resolved = resolveVehiclePlates(cachedGarage.vehicles);
+      const selected =
+        resolved.find((item) => item.vin === cachedGarage.selectedVin) ?? resolved[0] ?? null;
+      if (selected) {
+        hasHydratedCacheRef.current = true;
+        setVehicles(resolved);
+        setVehicle(selected);
+        setDemo(Boolean(cachedGarage.demo));
+        const cachedStatus = readCachedStatus(selected.vin);
+        if (cachedStatus) setTelemetry(cachedStatus);
+        setLoading(false);
+      }
+    }
     void loadGarage();
   }, [loadGarage]);
 
@@ -305,6 +368,12 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
       const next = vehicles.find((item) => item.vin === vin);
       if (!next) return;
       setVehicle(next);
+      writeCachedGarage({
+        vehicles,
+        selectedVin: vin,
+        demo,
+        savedAt: Date.now(),
+      });
       const cached = readCachedStatus(vin);
       setTelemetry(cached);
       await fetch("/api/vehicles/select", {
@@ -314,7 +383,7 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
       });
       await loadStatus(vin, next.carType, next.backend);
     },
-    [loadStatus, vehicles],
+    [demo, loadStatus, vehicles],
   );
 
   const send = useCallback(
@@ -400,6 +469,12 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
     if (vehicle) await loadStatus(vehicle.vin, vehicle.carType, vehicle.backend);
   }, [loadStatus, vehicle]);
 
+  const refreshIfStale = useCallback(async () => {
+    if (!vehicle) return;
+    if (Date.now() - lastStatusFetchRef.current < 10_000) return;
+    await loadStatus(vehicle.vin, vehicle.carType, vehicle.backend);
+  }, [loadStatus, vehicle]);
+
   const updatePlate = useCallback(
     (newPlate: string) => {
       if (!vehicle) return;
@@ -408,10 +483,17 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
         window.localStorage.setItem(`pl_plate_${vehicle.vin}`, trimmed);
       } catch {}
       const updatedVehicle = { ...vehicle, plate: trimmed };
+      const updatedList = vehicles.map((v) => (v.vin === vehicle.vin ? updatedVehicle : v));
       setVehicle(updatedVehicle);
-      setVehicles((curr) => curr.map((v) => (v.vin === vehicle.vin ? updatedVehicle : v)));
+      setVehicles(updatedList);
+      writeCachedGarage({
+        vehicles: updatedList,
+        selectedVin: updatedVehicle.vin,
+        demo,
+        savedAt: Date.now(),
+      });
     },
-    [vehicle],
+    [demo, vehicle, vehicles],
   );
 
   const value = useMemo<VehicleContextValue>(
@@ -429,12 +511,13 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
       commandAction,
       selectVehicle,
       refresh,
+      refreshIfStale,
       send,
       setTargetTemp,
       setClimateMinutes,
       updatePlate,
     }),
-    [commandAction, commandFailed, commandNote, demo, fallback, loading, pendingAction, refresh, selectVehicle, send, setClimateMinutes, setTargetTemp, telemetry, updatePlate, vehicle, vehicles, warning],
+    [commandAction, commandFailed, commandNote, demo, fallback, loading, pendingAction, refresh, refreshIfStale, selectVehicle, send, setClimateMinutes, setTargetTemp, telemetry, updatePlate, vehicle, vehicles, warning],
   );
 
   return <VehicleContext.Provider value={value}>{children}</VehicleContext.Provider>;

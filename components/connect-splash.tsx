@@ -12,7 +12,12 @@ export function ConnectSplash() {
     const vehiclesPromise = fetch("/api/vehicles", { cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) return null;
-        return (await res.json()) as { vehicles?: unknown[]; fallback?: boolean; demo?: boolean };
+        return (await res.json()) as {
+          vehicles?: unknown[];
+          selectedVin?: string | null;
+          fallback?: boolean;
+          demo?: boolean;
+        };
       })
       .catch(() => null);
 
@@ -29,6 +34,17 @@ export function ConnectSplash() {
           router.replace("/login?signout=1&error=no_vehicles");
           return;
         }
+        try {
+          window.localStorage.setItem(
+            "pl_cached_garage",
+            JSON.stringify({
+              vehicles: data.vehicles,
+              selectedVin: data.selectedVin ?? null,
+              demo: Boolean(data.demo),
+              savedAt: Date.now(),
+            }),
+          );
+        } catch {}
         router.replace("/dashboard");
         router.refresh();
       });

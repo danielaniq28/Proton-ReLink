@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { useEffect, useState } from "react";
 import { ClimateView } from "./climate-view";
 import { ControlsView } from "./controls-view";
 import { useDashboardNav } from "./dashboard-nav";
@@ -18,24 +18,27 @@ const PANELS = [
 
 export function DashboardPanels() {
   const { path } = useDashboardNav();
+  const [visited, setVisited] = useState<string[]>([path]);
+
+  useEffect(() => {
+    setVisited((prev) => (prev.includes(path) ? prev : [...prev, path]));
+  }, [path]);
 
   return (
-    <AnimatePresence mode="wait" initial={false}>
+    <div className="w-full flex-1 flex flex-col min-h-0">
       {PANELS.map(({ href, View }) => {
-        if (href !== path) return null;
+        const active = href === path;
+        if (!active && !visited.includes(href)) return null;
         return (
-          <motion.div
+          <div
             key={href}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15, ease: "easeInOut" }}
-            className="w-full flex-1 flex flex-col min-h-0"
+            aria-hidden={!active}
+            className={active ? "w-full flex-1 flex flex-col min-h-0" : "hidden"}
           >
             <View />
-          </motion.div>
+          </div>
         );
       })}
-    </AnimatePresence>
+    </div>
   );
 }
