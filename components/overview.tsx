@@ -5,22 +5,27 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Fuel, Lock, Mic, Power, Unlock } from "lucide-react";
 import type { Animation, Interaction } from "react-useanimations";
 import activity from "react-useanimations/lib/activity";
+import archive from "react-useanimations/lib/archive";
 import checkmark from "react-useanimations/lib/checkmark";
 import chevronRight from "react-useanimations/lib/chevronRight";
 import copy from "react-useanimations/lib/copy";
 import crosshair from "react-useanimations/lib/crosshair";
 import help from "react-useanimations/lib/help";
+import lockAnimation from "react-useanimations/lib/lock";
 import plusToX from "react-useanimations/lib/plusToX";
+import powerAnimation from "react-useanimations/lib/power";
 import settings2 from "react-useanimations/lib/settings2";
 import wind from "react-useanimations/lib/wind";
 import zap from "react-useanimations/lib/zap";
 import { AnimatedIcon } from "./animated-icon";
 import { CarGraphic } from "./car-graphic";
+import { CommandConfirmModal, buildConfirmPrompt, type ConfirmPrompt } from "./command-confirm-modal";
 import { useDashboardNav } from "./dashboard-nav";
 import { FuelArc, rangeTone } from "./fuel-arc";
 import { SiriShortcutsModal } from "./siri-shortcuts-modal";
 import { formatNumber } from "@/lib/format";
 import { resolveProtonColorName } from "@/lib/color";
+import type { ControlAction } from "@/lib/types";
 import { useVehicle } from "./vehicle-provider";
 
 function getMaxTankCapacity(carType: string): number {
@@ -35,12 +40,13 @@ function getMaxTankCapacity(carType: string): number {
 }
 
 export function Overview() {
-  const { vehicle, telemetry, loading } = useVehicle();
+  const { vehicle, telemetry, loading, send, pendingAction } = useVehicle();
   const { go } = useDashboardNav();
   const [donate, setDonate] = useState(false);
   const [copied, setCopied] = useState(false);
   const [siriOpen, setSiriOpen] = useState(false);
   const [siriTab, setSiriTab] = useState<"actions" | "guide">("actions");
+  const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
 
   if (loading || !vehicle || !telemetry) {
     return <div className="h-80 animate-pulse rounded-3xl bg-white/5" />;
@@ -133,6 +139,65 @@ export function Overview() {
   if (telemetry.hoodOpen) securityIssues.push("Hood open");
   if (telemetry.windowsOpen) securityIssues.push("Windows open");
   else if (telemetry.windowsVent) securityIssues.push("Windows vented");
+
+  const quickCommands: Array<{
+    id: string;
+    action: ControlAction;
+    label: string;
+    statusText: string;
+    statusDot: "green" | "amber" | null;
+    animation: Animation;
+    interaction: Interaction;
+    active?: boolean;
+  }> = [
+    {
+      id: "lock",
+      action: telemetry.locked ? "unlock" : "lock",
+      label: telemetry.locked ? "Unlock" : "Lock",
+      statusText: telemetry.locked ? "Locked" : "Unlocked",
+      statusDot: telemetry.locked ? "green" : "amber",
+      animation: lockAnimation,
+      interaction: "click-toggle",
+      active: !telemetry.locked,
+    },
+    {
+      id: "engine",
+      action: telemetry.engineOn ? "engine_stop" : "engine_start",
+      label: telemetry.engineOn ? "Stop engine" : "Start engine",
+      statusText: telemetry.engineOn ? "Running" : "Off",
+      statusDot: telemetry.engineOn ? "amber" : "green",
+      animation: powerAnimation,
+      interaction: "hover-replay",
+    },
+    {
+      id: "find",
+      action: "horn",
+      label: "Find car",
+      statusText: "Horn & lights",
+      statusDot: null,
+      animation: crosshair,
+      interaction: "hover-replay",
+    },
+    {
+      id: "trunk",
+      action: telemetry.trunkOpen ? "trunk_close" : "trunk_open",
+      label: telemetry.trunkOpen ? "Close trunk" : "Open trunk",
+      statusText: telemetry.trunkOpen ? "Open" : "Closed",
+      statusDot: telemetry.trunkOpen ? "amber" : "green",
+      animation: archive,
+      interaction: "hover",
+    },
+  ];
+
+  const handleQuickCommand = (action: ControlAction) => {
+    if (pendingAction != null) return;
+    const prompt = buildConfirmPrompt(action, vehicle);
+    if (prompt) {
+      setConfirmPrompt(prompt);
+      return;
+    }
+    void send(action);
+  };
 
   return (
     <div className="flex w-full flex-col gap-4 sm:gap-6">
@@ -355,6 +420,51 @@ export function Overview() {
         </div>
       </motion.section>
 
+      {/* Quick Remote Controls Row */}
+      <section aria-label="Quick Remote Commands" className="grid grid-cols-4 gap-2 sm:gap-3">
+        {quickCommands.map((item) => {
+          const sending = pendingAction === item.action;
+          return (
+            <motion.button
+              key={item.id}
+              type="button"
+              whileTap={{ scale: 0.97 }}
+              disabled={pendingAction != null}
+              onClick={() => handleQuickCommand(item.action)}
+              className="group relative flex flex-col sm:flex-row items-center sm:justify-start justify-center gap-1.5 sm:gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.04] px-2 py-3 sm:px-3.5 sm:py-3 text-center sm:text-left text-white transition-colors duration-150 hover:border-white/[0.16] hover:bg-white/[0.07] disabled:opacity-50 cursor-pointer shadow-sm min-w-0"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-200 transition-colors group-hover:bg-white/[0.12] group-hover:text-white">
+                <AnimatedIcon
+                  animation={item.animation}
+                  interaction={item.interaction}
+                  active={item.active}
+                  size={18}
+                />
+              </span>
+              <div className="min-w-0 w-full sm:flex-1">
+                <span className="block truncate text-[11px] sm:text-xs font-semibold tracking-tight text-white leading-tight">
+                  {item.label}
+                </span>
+                <span className="hidden sm:block truncate text-[10px] text-zinc-400 mt-0.5">
+                  {sending ? "Confirming…" : item.statusText}
+                </span>
+              </div>
+              {sending ? (
+                <span className="absolute top-2 right-2 sm:static h-1.5 w-1.5 rounded-full bg-white animate-pulse shrink-0" />
+              ) : item.statusDot ? (
+                <span
+                  className={`absolute top-2 right-2 sm:static h-1.5 w-1.5 rounded-full shrink-0 ${
+                    item.statusDot === "green"
+                      ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.5)]"
+                      : "bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.5)]"
+                  }`}
+                />
+              ) : null}
+            </motion.button>
+          );
+        })}
+      </section>
+
       {/* 2. MIDDLE: Diagnostics & Stats */}
       <div>
         <h2 className="text-xs sm:text-sm font-semibold tracking-[0.1em] uppercase text-zinc-400 mb-2.5 sm:mb-3">
@@ -572,6 +682,13 @@ export function Overview() {
         onClose={() => setSiriOpen(false)}
         vehicle={vehicle}
         initialTab={siriTab}
+      />
+
+      {/* Critical Action Confirmation Prompt / Modal */}
+      <CommandConfirmModal
+        prompt={confirmPrompt}
+        onClose={() => setConfirmPrompt(null)}
+        onConfirm={(actionToRun) => void send(actionToRun)}
       />
     </div>
   );

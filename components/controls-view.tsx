@@ -13,6 +13,7 @@ import power from "react-useanimations/lib/power";
 import wind from "react-useanimations/lib/wind";
 import type { ControlAction, Telemetry } from "@/lib/types";
 import { AnimatedIcon } from "./animated-icon";
+import { CommandConfirmModal, buildConfirmPrompt, type ConfirmPrompt } from "./command-confirm-modal";
 import { useVehicle } from "./vehicle-provider";
 
 type Tone = "ok" | "alert" | null;
@@ -99,19 +100,6 @@ function controlsFor(telemetry: Telemetry): Array<ControlItem> {
   ];
 }
 
-type ConfirmPrompt = {
-  action: ControlAction;
-  eyebrow: string;
-  title: string;
-  subtitle: string;
-  description: string;
-  confirmLabel: string;
-  badgeText: string;
-  animation: Animation;
-  interaction: Interaction;
-  active?: boolean;
-};
-
 export function ControlsView() {
   const { vehicle, telemetry, send, pendingAction } = useVehicle();
   const [showWindowPrompt, setShowWindowPrompt] = useState(false);
@@ -130,63 +118,13 @@ export function ControlsView() {
       return;
     }
 
-    // Critical actions requiring confirmation:
-    // 1. Unlock vehicle (locking requires NO confirmation)
-    if (item.action === "unlock") {
-      setConfirmPrompt({
-        action: "unlock",
-        eyebrow: "Security",
-        title: "Unlock Vehicle",
-        subtitle: `${vehicle.carType} · ${vehicle.plate || vehicle.vin}`,
-        description: "Are you sure you want to unlock all doors? Anyone nearby will be able to enter the vehicle until it is locked again.",
-        confirmLabel: "Unlock Doors",
-        badgeText: "Vehicle Access",
-        animation: lock,
-        interaction: "click-toggle",
-        active: true,
-      });
+    const prompt = buildConfirmPrompt(item.action, vehicle);
+    if (prompt) {
+      setConfirmPrompt(prompt);
       return;
     }
 
-    // 2. Start engine (stopping engine requires NO confirmation)
-    if (item.action === "engine_start") {
-      setConfirmPrompt({
-        action: "engine_start",
-        eyebrow: "Remote Ignition",
-        title: "Start Engine Remotely",
-        subtitle: `${vehicle.carType} · ${vehicle.plate || vehicle.vin}`,
-        description: "Are you sure you want to start the engine? Ensure the vehicle is parked safely in a well-ventilated outdoor location.",
-        confirmLabel: "Start Engine",
-        badgeText: "Engine Ignition",
-        animation: power,
-        interaction: "hover-replay",
-      });
-      return;
-    }
-
-    // 3. Open trunk (closing trunk requires NO confirmation)
-    if (item.action === "trunk_open") {
-      setConfirmPrompt({
-        action: "trunk_open",
-        eyebrow: "Cargo Access",
-        title: "Open Trunk",
-        subtitle: `${vehicle.carType} · ${vehicle.plate || vehicle.vin}`,
-        description: "Are you sure you want to unlatch and open the tailgate? Ensure there is sufficient clearance behind the vehicle.",
-        confirmLabel: "Open Trunk",
-        badgeText: "Tailgate Unlatch",
-        animation: archive,
-        interaction: "hover",
-      });
-      return;
-    }
-
-    // Immediate non-critical actions (no confirmation needed):
-    // - lock
-    // - engine_stop
-    // - trunk_close
-    // - windows_close
-    // - horn
-    void send(item.action as ControlAction);
+    void send(item.action);
   };
 
   return (
@@ -379,101 +317,11 @@ export function ControlsView() {
       </AnimatePresence>
 
       {/* Critical Action Confirmation Prompt / Modal */}
-      <AnimatePresence>
-        {confirmPrompt && (
-          <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
-              className="fixed inset-0 bg-black/75 backdrop-blur-sm cursor-pointer"
-              onClick={() => setConfirmPrompt(null)}
-            />
-
-            {/* Modal Container */}
-            <motion.div
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="confirm-prompt-title"
-              initial={{ opacity: 0, y: 40, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 40, scale: 0.98 }}
-              transition={{ type: "spring", stiffness: 420, damping: 32 }}
-              className="relative z-10 w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] border border-white/[0.12] bg-[#121316] p-5 pb-[max(1.5rem,calc(env(safe-area-inset-bottom)+1rem))] sm:p-6 shadow-2xl backdrop-blur-2xl"
-            >
-              {/* Sheet handle on mobile */}
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20 sm:hidden" />
-
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/[0.08] text-white">
-                    <AnimatedIcon
-                      animation={confirmPrompt.animation}
-                      interaction={confirmPrompt.interaction}
-                      active={confirmPrompt.active}
-                      triggerParent={false}
-                      size={20}
-                    />
-                  </div>
-                  <div>
-                    <p className="text-[11px] font-semibold tracking-[0.16em] uppercase text-zinc-400">
-                      {confirmPrompt.eyebrow}
-                    </p>
-                    <h3 id="confirm-prompt-title" className="text-xl sm:text-2xl font-bold tracking-tight text-white mt-0.5">
-                      {confirmPrompt.title}
-                    </h3>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setConfirmPrompt(null)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-zinc-400 hover:bg-white/[0.12] hover:text-white transition cursor-pointer"
-                  aria-label="Close"
-                >
-                  <AnimatedIcon animation={plusToX} interaction="click-toggle" active size={16} />
-                </button>
-              </div>
-
-              {/* Target Vehicle & Warning Card */}
-              <div className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.04] p-4">
-                <div className="flex items-center justify-between text-xs mb-2">
-                  <span className="font-semibold text-zinc-200">{confirmPrompt.subtitle}</span>
-                  <span className="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-white/[0.08] text-zinc-300">
-                    {confirmPrompt.badgeText}
-                  </span>
-                </div>
-                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-                  {confirmPrompt.description}
-                </p>
-              </div>
-
-              {/* Action Buttons: Confirm & Cancel */}
-              <div className="mt-5 flex flex-col gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const actionToRun = confirmPrompt.action;
-                    setConfirmPrompt(null);
-                    void send(actionToRun);
-                  }}
-                  className="w-full rounded-2xl bg-white py-3.5 text-sm font-semibold text-black hover:bg-zinc-200 transition active:scale-[0.99] cursor-pointer shadow-md"
-                >
-                  {confirmPrompt.confirmLabel}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmPrompt(null)}
-                  className="w-full rounded-2xl border border-white/[0.08] bg-white/[0.04] py-3 text-xs sm:text-sm font-medium text-zinc-300 hover:bg-white/[0.08] hover:text-white transition active:scale-[0.99] cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      <CommandConfirmModal
+        prompt={confirmPrompt}
+        onClose={() => setConfirmPrompt(null)}
+        onConfirm={(actionToRun) => void send(actionToRun)}
+      />
     </div>
   );
 }
