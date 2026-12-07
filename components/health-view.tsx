@@ -1,10 +1,37 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { CalendarCheck, Check, Copy, ExternalLink } from "lucide-react";
 import { formatNumber } from "@/lib/format";
 import { useVehicle } from "./vehicle-provider";
+
+const TIRE_UNIT_STORAGE_KEY = "pl_tire_pressure_unit";
+
+type PressureUnit = "kpa" | "psi" | "bar";
+
+const PRESSURE_UNITS: Array<{ id: PressureUnit; label: string }> = [
+  { id: "kpa", label: "kPa" },
+  { id: "psi", label: "psi" },
+  { id: "bar", label: "bar" },
+];
+
+function isPressureUnit(value: string | null): value is PressureUnit {
+  return value === "kpa" || value === "psi" || value === "bar";
+}
+
+function formatTirePressure(pressureKpa: number, unit: PressureUnit): string {
+  if (!Number.isFinite(pressureKpa)) return "—";
+  switch (unit) {
+    case "psi":
+      return (pressureKpa * 0.1450377377).toFixed(1);
+    case "bar":
+      return (pressureKpa / 100).toFixed(2);
+    case "kpa":
+    default:
+      return String(Math.round(pressureKpa));
+  }
+}
 
 const corners = [
   { key: "fl" as const, label: "Front left" },
@@ -16,6 +43,27 @@ const corners = [
 export function HealthView() {
   const { vehicle, telemetry } = useVehicle();
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [pressureUnit, setPressureUnit] = useState<PressureUnit>("kpa");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(TIRE_UNIT_STORAGE_KEY);
+      if (isPressureUnit(saved)) {
+        setPressureUnit(saved);
+      }
+    } catch {
+      /* ignore storage access restrictions */
+    }
+  }, []);
+
+  const handleUnitChange = (nextUnit: PressureUnit) => {
+    setPressureUnit(nextUnit);
+    try {
+      window.localStorage.setItem(TIRE_UNIT_STORAGE_KEY, nextUnit);
+    } catch {
+      /* ignore storage access restrictions */
+    }
+  };
 
   if (!vehicle || !telemetry) return <div className="h-80 animate-pulse rounded-3xl bg-white/5" />;
 
@@ -28,6 +76,8 @@ export function HealthView() {
       }, 2000);
     }
   };
+
+  const activeUnitLabel = PRESSURE_UNITS.find((u) => u.id === pressureUnit)?.label ?? "kPa";
 
   const windows = telemetry.windowsVent ? "Vent" : telemetry.windowsOpen ? "Open" : "Closed";
   const rows: Array<{ label: string; value: string; dot?: "green" | "amber" }> = [
@@ -56,9 +106,35 @@ export function HealthView() {
 
       {/* 1. Tyre Pressures Section */}
       <div>
-        <h2 className="text-xs sm:text-sm font-semibold tracking-[0.1em] uppercase text-zinc-400 mb-2.5 sm:mb-3">
-          Tyre Pressures
-        </h2>
+        <div className="flex items-center justify-between gap-3 mb-2.5 sm:mb-3">
+          <h2 className="text-xs sm:text-sm font-semibold tracking-[0.1em] uppercase text-zinc-400">
+            Tyre Pressures
+          </h2>
+          <div
+            role="group"
+            aria-label="Tyre pressure unit"
+            className="inline-flex items-center gap-0.5 rounded-xl border border-white/[0.08] bg-white/[0.04] p-0.5"
+          >
+            {PRESSURE_UNITS.map((unit) => {
+              const active = pressureUnit === unit.id;
+              return (
+                <button
+                  key={unit.id}
+                  type="button"
+                  onClick={() => handleUnitChange(unit.id)}
+                  aria-pressed={active}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    active
+                      ? "bg-white text-black shadow-sm"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {unit.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <section className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
           {corners.map((corner, index) => {
             const tire = telemetry.tires[corner.key];
@@ -81,10 +157,10 @@ export function HealthView() {
                   />
                 </div>
                 <div className="mt-1 flex items-baseline gap-1.5">
-                  <span className={`text-2xl sm:text-3xl font-semibold tracking-tight ${tire.warning ? "text-rose-400" : "text-white"}`}>
-                    {tire.pressureKpa}
+                  <span className={`text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums ${tire.warning ? "text-rose-400" : "text-white"}`}>
+                    {formatTirePressure(tire.pressureKpa, pressureUnit)}
                   </span>
-                  <span className="text-xs text-zinc-400">kPa</span>
+                  <span className="text-xs text-zinc-400">{activeUnitLabel}</span>
                 </div>
               </motion.div>
             );
