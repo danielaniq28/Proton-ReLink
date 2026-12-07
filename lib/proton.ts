@@ -88,6 +88,7 @@ async function callProton(
   session: Session | null,
   init: RequestInit = {},
   isRetry = false,
+  timeoutMs = 12_000,
 ): Promise<ApiEnvelope | null> {
   const headers = new Headers(init.headers);
   const atlas = base.includes("app-atlas");
@@ -130,7 +131,7 @@ async function callProton(
       ...init,
       headers,
       cache: "no-store",
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "network error";
@@ -169,7 +170,7 @@ async function callProton(
         /* Session persistence if within request context */
       }
 
-      return callProton(base, path, session, init, true);
+      return callProton(base, path, session, init, true, timeoutMs);
     }
   }
 
@@ -450,18 +451,26 @@ export async function sendCommand(
     horn: { serviceKey: "RHL-HornAndLight" },
   };
   const command = bodies[action];
-  const payload = await callProton(ATLAS, "/iot/function/vehicleControl", session, {
-    method: "POST",
-    body: JSON.stringify({
-      vin,
-      scheduledTime: null,
-      endTime: null,
-      duration: command.duration ?? null,
-      parameters: command.parameters ?? null,
-      timerData: null,
-      serviceKey: command.serviceKey,
-    }),
-  });
+  const isClimate = action === "climate_on" || action === "climate_off";
+  const payload = await callProton(
+    ATLAS,
+    "/iot/function/vehicleControl",
+    session,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        vin,
+        scheduledTime: null,
+        endTime: null,
+        duration: command.duration ?? null,
+        parameters: command.parameters ?? null,
+        timerData: null,
+        serviceKey: command.serviceKey,
+      }),
+    },
+    false,
+    isClimate ? 20_000 : 12_000,
+  );
   if (!succeeded(payload)) {
     throw new ProtonError(messageOf(payload, "Command was not accepted"), 400);
   }

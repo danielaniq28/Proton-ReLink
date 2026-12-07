@@ -8,7 +8,7 @@ import { performAutoRelogin } from "@/lib/local-store";
 const BROADCAST_NAME = "proton_vehicle_channel";
 const COMMAND_SEND_TIMEOUT_MS = 5000;
 const COMMAND_CONFIRM_TIMEOUT_MS = 5000;
-const CLIMATE_TIMEOUT_MS = 10000;
+const CLIMATE_TIMEOUT_MS = 20000;
 
 function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0 || signal?.aborted) return Promise.resolve();
@@ -547,6 +547,54 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
       commandController.signal.addEventListener("abort", onParentAbort, { once: true });
       const sendTimeout = window.setTimeout(() => sendController.abort(), sendTimeoutMs);
 
+      const verifyConfirmedOnce = async (): Promise<StatusResponse | null> => {
+        if (action === "horn") return null;
+        const checkController = new AbortController();
+        const onAbort = () => checkController.abort();
+        commandController.signal.addEventListener("abort", onAbort, { once: true });
+        const checkTimer = window.setTimeout(() => checkController.abort(), 3000);
+        try {
+          const statusData = await fetchStatusPayload(
+            targetVin,
+            targetCarType,
+            targetBackend,
+            checkController.signal,
+          );
+          if (
+            statusData?.telemetry &&
+            isCommandConfirmed(action, previousTelemetry, statusData.telemetry, temperature)
+          ) {
+            return statusData;
+          }
+          return null;
+        } finally {
+          window.clearTimeout(checkTimer);
+          commandController.signal.removeEventListener("abort", onAbort);
+        }
+      };
+
+      const applyConfirmedStatus = (confirmedData: StatusResponse) => {
+        statusGeneration.current += 1;
+        const confirmedTelemetry: Telemetry = {
+          ...confirmedData.telemetry,
+          targetTemp:
+            action === "climate_on" && typeof temperature === "number"
+              ? temperature
+              : previousTelemetry?.targetTemp ?? confirmedData.telemetry.targetTemp,
+          climateMinutes:
+            (action === "climate_on" || action === "engine_start") && typeof minutes === "number"
+              ? clampClimateMinutes(minutes)
+              : previousTelemetry?.climateMinutes ?? confirmedData.telemetry.climateMinutes,
+        };
+        setTelemetry(confirmedTelemetry);
+        writeCachedStatus(confirmedTelemetry);
+        lastStatusFetchRef.current = Date.now();
+        setFallback(Boolean(confirmedData.fallback));
+        setWarning(confirmedData.warning);
+        setCommandFailed(false);
+        setCommandNote(commandConfirmLabel(action));
+      };
+
       try {
         let response: Response;
         try {
@@ -565,7 +613,16 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
             return;
           }
           if (err instanceof DOMException && err.name === "AbortError") {
-            throw new Error("Command failed — timed out waiting for gateway response");
+            const lateConfirm = await verifyConfirmedOnce();
+            if (commandRunId !== commandGeneration.current || commandController.signal.aborted) {
+              return;
+            }
+            if (lateConfirm) {
+              applyConfirmedStatus(lateConfirm);
+              return;
+            }
+            const timeoutSec = Math.round(sendTimeoutMs / 1000);
+            throw new Error(`Command failed — timed out after ${timeoutSec}s waiting for gateway response`);
           }
           throw err;
         } finally {
@@ -575,6 +632,16 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
 
         const data = (await response.json().catch(() => ({}))) as CommandResponse;
         if (!response.ok) {
+          if (response.status === 502 || response.status === 504) {
+            const lateConfirm = await verifyConfirmedOnce();
+            if (commandRunId !== commandGeneration.current || commandController.signal.aborted) {
+              return;
+            }
+            if (lateConfirm) {
+              applyConfirmedStatus(lateConfirm);
+              return;
+            }
+          }
           throw new Error(data.message || "Command failed");
         }
         if (commandRunId !== commandGeneration.current || commandController.signal.aborted) {
@@ -611,7 +678,7 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
 
         while (Date.now() < confirmDeadline) {
           const sinceLastPoll = lastPollAt === 0 ? 0 : Date.now() - lastPollAt;
-          const waitDuration = lastPollAt === 0 ? 750 : Math.max(0, 900 - sinceLastPoll);
+          const waitDuration = lastPollAt === 0 ? 0 : Math.max(0, 900 - sinceLastPoll);
           const remaining = confirmDeadline - Date.now();
           if (remaining <= 0) break;
 
@@ -660,25 +727,7 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
           throw new Error(`Command failed — no change confirmed within ${timeoutSec}s`);
         }
 
-        statusGeneration.current += 1;
-        const confirmedTelemetry: Telemetry = {
-          ...confirmedData.telemetry,
-          targetTemp:
-            action === "climate_on" && typeof temperature === "number"
-              ? temperature
-              : previousTelemetry?.targetTemp ?? confirmedData.telemetry.targetTemp,
-          climateMinutes:
-            (action === "climate_on" || action === "engine_start") && typeof minutes === "number"
-              ? clampClimateMinutes(minutes)
-              : previousTelemetry?.climateMinutes ?? confirmedData.telemetry.climateMinutes,
-        };
-        setTelemetry(confirmedTelemetry);
-        writeCachedStatus(confirmedTelemetry);
-        lastStatusFetchRef.current = Date.now();
-        setFallback(Boolean(confirmedData.fallback));
-        setWarning(confirmedData.warning);
-        setCommandFailed(false);
-        setCommandNote(commandConfirmLabel(action));
+        applyConfirmedStatus(confirmedData);
       } catch (error) {
         if (commandRunId !== commandGeneration.current) return;
         setCommandFailed(true);
