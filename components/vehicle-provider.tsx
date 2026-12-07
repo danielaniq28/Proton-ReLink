@@ -2,10 +2,106 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ControlAction, Telemetry, Vehicle } from "@/lib/types";
-import { applyMockCommand, clampClimateMinutes } from "@/lib/mock";
+import { clampClimateMinutes } from "@/lib/mock";
 import { performAutoRelogin } from "@/lib/local-store";
 
 const BROADCAST_NAME = "proton_vehicle_channel";
+const COMMAND_SEND_TIMEOUT_MS = 5000;
+const COMMAND_CONFIRM_TIMEOUT_MS = 5000;
+const CLIMATE_TIMEOUT_MS = 10000;
+
+function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    };
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function isCommandConfirmed(
+  action: ControlAction,
+  previous: Telemetry | null,
+  next: Telemetry,
+  targetTemp?: number,
+): boolean {
+  const fresher = previous ? next.updatedAt > previous.updatedAt : true;
+  switch (action) {
+    case "lock":
+      return next.locked === true && (!previous || !previous.locked || fresher);
+    case "unlock":
+      return next.locked === false && (!previous || previous.locked || fresher);
+    case "engine_start":
+      return next.engineOn === true && (!previous || !previous.engineOn || fresher);
+    case "engine_stop":
+      return next.engineOn === false && (!previous || previous.engineOn || fresher);
+    case "trunk_open":
+      return next.trunkOpen === true && (!previous || !previous.trunkOpen || fresher);
+    case "trunk_close":
+      return next.trunkOpen === false && (!previous || previous.trunkOpen || fresher);
+    case "windows_open":
+      return next.windowsOpen === true && (!previous || !previous.windowsOpen || fresher);
+    case "windows_vent":
+      return (
+        (next.windowsVent === true || next.windowsOpen === true) &&
+        (!previous || (!previous.windowsVent && !previous.windowsOpen) || fresher)
+      );
+    case "windows_close":
+      return (
+        !next.windowsOpen &&
+        !next.windowsVent &&
+        (!previous || previous.windowsOpen || previous.windowsVent || fresher)
+      );
+    case "climate_on":
+      return (
+        next.climateOn === true &&
+        (!previous ||
+          !previous.climateOn ||
+          (typeof targetTemp === "number" && next.targetTemp === targetTemp) ||
+          fresher)
+      );
+    case "climate_off":
+      return next.climateOn === false && (!previous || previous.climateOn || fresher);
+    case "horn":
+      return true;
+  }
+}
+
+function commandConfirmLabel(action: ControlAction): string {
+  switch (action) {
+    case "lock":
+      return "Vehicle locked";
+    case "unlock":
+      return "Vehicle unlocked";
+    case "engine_start":
+      return "Engine started";
+    case "engine_stop":
+      return "Engine stopped";
+    case "trunk_open":
+      return "Trunk opened";
+    case "trunk_close":
+      return "Trunk closed";
+    case "windows_open":
+      return "Windows opened";
+    case "windows_vent":
+      return "Windows vented";
+    case "windows_close":
+      return "Windows closed";
+    case "climate_on":
+      return "Air conditioning on";
+    case "climate_off":
+      return "Air conditioning off";
+    case "horn":
+      return "Horn & flashers triggered";
+  }
+}
 
 function broadcastTelemetry(telemetry: Telemetry) {
   try {
@@ -152,21 +248,27 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
   const [commandFailed, setCommandFailed] = useState(false);
   const [commandAction, setCommandAction] = useState<ControlAction | null>(null);
   const statusGeneration = useRef(0);
+  const commandGeneration = useRef(0);
   const pendingRef = useRef<ControlAction | null>(null);
-  const verificationTimers = useRef<number[]>([]);
+  const commandAbortRef = useRef<AbortController | null>(null);
   const lastStatusFetchRef = useRef(0);
   const hasHydratedCacheRef = useRef(false);
 
-  const clearVerificationTimers = useCallback(() => {
-    verificationTimers.current.forEach((id) => window.clearTimeout(id));
-    verificationTimers.current = [];
+  const cancelInflightCommand = useCallback(() => {
+    commandGeneration.current += 1;
+    commandAbortRef.current?.abort();
+    commandAbortRef.current = null;
+    pendingRef.current = null;
+    setPendingAction(null);
   }, []);
 
   useEffect(() => {
     return () => {
-      clearVerificationTimers();
+      commandGeneration.current += 1;
+      commandAbortRef.current?.abort();
+      commandAbortRef.current = null;
     };
-  }, [clearVerificationTimers]);
+  }, []);
 
   // Synchronize status across browser tabs and windows
   useEffect(() => {
@@ -221,46 +323,66 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const fetchStatusPayload = useCallback(
+    async (
+      vin: string,
+      carType?: string,
+      backend?: string,
+      signal?: AbortSignal,
+    ): Promise<StatusResponse | null> => {
+      const params = new URLSearchParams();
+      if (carType) params.set("carType", carType);
+      if (backend) params.set("backend", backend);
+      const query = params.toString() ? `?${params.toString()}` : "";
+      try {
+        let response = await fetch(`/api/vehicles/${encodeURIComponent(vin)}/status${query}`, {
+          cache: "no-store",
+          signal,
+        });
+        if (response.status === 401) {
+          const refreshed = await handleSessionExpired();
+          if (refreshed) {
+            response = await fetch(`/api/vehicles/${encodeURIComponent(vin)}/status${query}`, {
+              cache: "no-store",
+              signal,
+            });
+          } else {
+            window.location.href = "/login?session_expired=1";
+            return null;
+          }
+        }
+        if (!response.ok) return null;
+        const data = (await response.json()) as StatusResponse;
+        if (!data?.telemetry) return null;
+        if (data.fallback && !demo) return null;
+        return data;
+      } catch {
+        return null;
+      }
+    },
+    [demo, handleSessionExpired],
+  );
+
   const loadStatus = useCallback(async (vin: string, carType?: string, backend?: string) => {
     const generation = ++statusGeneration.current;
-    const params = new URLSearchParams();
-    if (carType) params.set("carType", carType);
-    if (backend) params.set("backend", backend);
-    const query = params.toString() ? `?${params.toString()}` : "";
-    try {
-      const response = await fetch(`/api/vehicles/${encodeURIComponent(vin)}/status${query}`, { cache: "no-store" });
-      if (generation !== statusGeneration.current) return;
-      if (response.status === 401) {
-        const refreshed = await handleSessionExpired();
-        if (refreshed) {
-          return loadStatus(vin, carType, backend);
-        }
-        window.location.href = "/login?session_expired=1";
-        return;
-      }
-      if (!response.ok) return;
-      const data = (await response.json()) as StatusResponse;
-      if (generation !== statusGeneration.current || !data?.telemetry) return;
-      if (data.fallback && !demo) return;
-      // Prevent in-flight optimistic command state from being clobbered by older polling packet
-      if (pendingRef.current) return;
+    const data = await fetchStatusPayload(vin, carType, backend);
+    if (!data || generation !== statusGeneration.current) return;
+    // Prevent background polling from racing with an active command confirmation
+    if (pendingRef.current) return;
 
-      setTelemetry((current) => {
-        if (!current || current.vin !== data.telemetry.vin) return data.telemetry;
-        return {
-          ...data.telemetry,
-          targetTemp: current.targetTemp,
-          climateMinutes: current.climateMinutes,
-        };
-      });
-      writeCachedStatus(data.telemetry);
-      lastStatusFetchRef.current = Date.now();
-      setFallback(Boolean(data.fallback));
-      setWarning(data.warning);
-    } catch {
-      /* Suppress transient network poll failures */
-    }
-  }, [demo, handleSessionExpired]);
+    setTelemetry((current) => {
+      if (!current || current.vin !== data.telemetry.vin) return data.telemetry;
+      return {
+        ...data.telemetry,
+        targetTemp: current.targetTemp,
+        climateMinutes: current.climateMinutes,
+      };
+    });
+    writeCachedStatus(data.telemetry);
+    lastStatusFetchRef.current = Date.now();
+    setFallback(Boolean(data.fallback));
+    setWarning(data.warning);
+  }, [fetchStatusPayload]);
 
   const loadGarage = useCallback(async () => {
     try {
@@ -367,6 +489,7 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
     async (vin: string) => {
       const next = vehicles.find((item) => item.vin === vin);
       if (!next) return;
+      cancelInflightCommand();
       setVehicle(next);
       writeCachedGarage({
         vehicles,
@@ -383,22 +506,19 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
       });
       await loadStatus(vin, next.carType, next.backend);
     },
-    [demo, loadStatus, vehicles],
+    [cancelInflightCommand, demo, loadStatus, vehicles],
   );
 
   const send = useCallback(
     async (action: ControlAction, temperature?: number, minutes?: number) => {
-      if (!vehicle) return;
-      clearVerificationTimers();
+      if (!vehicle || pendingRef.current) return;
+
+      const commandRunId = ++commandGeneration.current;
+      commandAbortRef.current?.abort();
+      const commandController = new AbortController();
+      commandAbortRef.current = commandController;
 
       const previousTelemetry = telemetry;
-      // 1. Instant optimistic update so all tabs reflect the status immediately
-      if (telemetry) {
-        const optimistic = applyMockCommand(telemetry, action, temperature, minutes);
-        setTelemetry(optimistic);
-        writeCachedStatus(optimistic);
-      }
-
       pendingRef.current = action;
       setPendingAction(action);
       setCommandAction(action);
@@ -407,52 +527,171 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
 
       const targetVin = vehicle.vin;
       const targetCarType = vehicle.carType;
+      const targetBackend = vehicle.backend;
 
-      try {
-        const response = await fetch(`/api/vehicles/${encodeURIComponent(targetVin)}/control`, {
+      const sendRequest = async (signal: AbortSignal) => {
+        return fetch(`/api/vehicles/${encodeURIComponent(targetVin)}/control`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action, temperature, minutes, fallback }),
+          signal,
         });
-        const data = (await response.json()) as CommandResponse;
-        if (!response.ok) throw new Error(data.message || "Command failed");
-        statusGeneration.current += 1;
-        if (data.telemetry) {
+      };
+
+      const isClimateAction = action === "climate_on" || action === "climate_off";
+      const sendTimeoutMs = isClimateAction ? CLIMATE_TIMEOUT_MS : COMMAND_SEND_TIMEOUT_MS;
+      const confirmTimeoutMs = isClimateAction ? CLIMATE_TIMEOUT_MS : COMMAND_CONFIRM_TIMEOUT_MS;
+
+      const sendController = new AbortController();
+      const onParentAbort = () => sendController.abort();
+      commandController.signal.addEventListener("abort", onParentAbort, { once: true });
+      const sendTimeout = window.setTimeout(() => sendController.abort(), sendTimeoutMs);
+
+      try {
+        let response: Response;
+        try {
+          response = await sendRequest(sendController.signal);
+          if (response.status === 401) {
+            const refreshed = await handleSessionExpired();
+            if (refreshed && !sendController.signal.aborted) {
+              response = await sendRequest(sendController.signal);
+            } else {
+              window.location.href = "/login?session_expired=1";
+              return;
+            }
+          }
+        } catch (err) {
+          if (commandRunId !== commandGeneration.current || commandController.signal.aborted) {
+            return;
+          }
+          if (err instanceof DOMException && err.name === "AbortError") {
+            throw new Error("Command failed — timed out waiting for gateway response");
+          }
+          throw err;
+        } finally {
+          window.clearTimeout(sendTimeout);
+          commandController.signal.removeEventListener("abort", onParentAbort);
+        }
+
+        const data = (await response.json().catch(() => ({}))) as CommandResponse;
+        if (!response.ok) {
+          throw new Error(data.message || "Command failed");
+        }
+        if (commandRunId !== commandGeneration.current || commandController.signal.aborted) {
+          return;
+        }
+
+        if (data.applied === "mock") {
+          if (
+            !data.telemetry ||
+            !isCommandConfirmed(action, previousTelemetry, data.telemetry, temperature)
+          ) {
+            throw new Error("Command failed — vehicle did not confirm change");
+          }
+          statusGeneration.current += 1;
           setTelemetry(data.telemetry);
           writeCachedStatus(data.telemetry);
-        } else {
-          await loadStatus(targetVin, targetCarType, vehicle.backend);
+          lastStatusFetchRef.current = Date.now();
+          setCommandFailed(false);
+          setCommandNote(data.message ?? commandConfirmLabel(action));
+          return;
         }
-        setCommandFailed(false);
-        setCommandNote(data.message ?? "Command sent");
 
-        // 2. Multi-stage verification polling across all tabs
-        // Vehicle TCU processes commands over cellular connection; verifying in stages ensures the updated physical state is confirmed.
-        const targetBackend = vehicle.backend;
-        const t1 = window.setTimeout(() => {
-          void loadStatus(targetVin, targetCarType, targetBackend);
-        }, 1800);
-        const t2 = window.setTimeout(() => {
-          void loadStatus(targetVin, targetCarType, targetBackend);
-        }, 4500);
-        const t3 = window.setTimeout(() => {
-          void loadStatus(targetVin, targetCarType, targetBackend);
-        }, 8500);
-        verificationTimers.current = [t1, t2, t3];
-      } catch (error) {
-        // Roll back on failure
-        if (previousTelemetry) {
-          setTelemetry(previousTelemetry);
-          writeCachedStatus(previousTelemetry);
+        if (action === "horn") {
+          statusGeneration.current += 1;
+          setCommandFailed(false);
+          setCommandNote(commandConfirmLabel(action));
+          return;
         }
+
+        // Wait and poll vehicle status until the physical state change is confirmed or timeout elapses
+        const confirmDeadline = Date.now() + confirmTimeoutMs;
+        let confirmedData: StatusResponse | null = null;
+        let lastPollAt = 0;
+
+        while (Date.now() < confirmDeadline) {
+          const sinceLastPoll = lastPollAt === 0 ? 0 : Date.now() - lastPollAt;
+          const waitDuration = lastPollAt === 0 ? 750 : Math.max(0, 900 - sinceLastPoll);
+          const remaining = confirmDeadline - Date.now();
+          if (remaining <= 0) break;
+
+          if (waitDuration > 0) {
+            const actualWait = remaining > waitDuration + 400 ? waitDuration : Math.max(0, remaining - 400);
+            if (actualWait > 0) {
+              await waitMs(actualWait, commandController.signal);
+            }
+          }
+          if (commandRunId !== commandGeneration.current || commandController.signal.aborted) {
+            return;
+          }
+
+          const pollBudget = Math.max(400, confirmDeadline - Date.now());
+          const pollController = new AbortController();
+          const onPollParentAbort = () => pollController.abort();
+          commandController.signal.addEventListener("abort", onPollParentAbort, { once: true });
+          const pollTimer = window.setTimeout(() => pollController.abort(), pollBudget);
+          lastPollAt = Date.now();
+          try {
+            const statusData = await fetchStatusPayload(
+              targetVin,
+              targetCarType,
+              targetBackend,
+              pollController.signal,
+            );
+            if (
+              statusData?.telemetry &&
+              isCommandConfirmed(action, previousTelemetry, statusData.telemetry, temperature)
+            ) {
+              confirmedData = statusData;
+              break;
+            }
+          } finally {
+            window.clearTimeout(pollTimer);
+            commandController.signal.removeEventListener("abort", onPollParentAbort);
+          }
+        }
+
+        if (commandRunId !== commandGeneration.current || commandController.signal.aborted) {
+          return;
+        }
+
+        if (!confirmedData) {
+          const timeoutSec = Math.round(confirmTimeoutMs / 1000);
+          throw new Error(`Command failed — no change confirmed within ${timeoutSec}s`);
+        }
+
+        statusGeneration.current += 1;
+        const confirmedTelemetry: Telemetry = {
+          ...confirmedData.telemetry,
+          targetTemp:
+            action === "climate_on" && typeof temperature === "number"
+              ? temperature
+              : previousTelemetry?.targetTemp ?? confirmedData.telemetry.targetTemp,
+          climateMinutes:
+            (action === "climate_on" || action === "engine_start") && typeof minutes === "number"
+              ? clampClimateMinutes(minutes)
+              : previousTelemetry?.climateMinutes ?? confirmedData.telemetry.climateMinutes,
+        };
+        setTelemetry(confirmedTelemetry);
+        writeCachedStatus(confirmedTelemetry);
+        lastStatusFetchRef.current = Date.now();
+        setFallback(Boolean(confirmedData.fallback));
+        setWarning(confirmedData.warning);
+        setCommandFailed(false);
+        setCommandNote(commandConfirmLabel(action));
+      } catch (error) {
+        if (commandRunId !== commandGeneration.current) return;
         setCommandFailed(true);
         setCommandNote(error instanceof Error ? error.message : "Command failed");
       } finally {
-        pendingRef.current = null;
-        setPendingAction(null);
+        if (commandRunId === commandGeneration.current) {
+          commandAbortRef.current = null;
+          pendingRef.current = null;
+          setPendingAction(null);
+        }
       }
     },
-    [clearVerificationTimers, fallback, loadStatus, telemetry, vehicle],
+    [fallback, fetchStatusPayload, handleSessionExpired, telemetry, vehicle],
   );
 
   const setTargetTemp = useCallback((value: number) => {

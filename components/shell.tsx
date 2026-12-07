@@ -210,6 +210,11 @@ function CommandStatusFloating() {
   const prevNoteRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (pendingAction) {
+      setDismissed(false);
+      prevNoteRef.current = null;
+      return;
+    }
     if (commandNote && commandNote !== prevNoteRef.current) {
       prevNoteRef.current = commandNote;
       setDismissed(false);
@@ -218,9 +223,9 @@ function CommandStatusFloating() {
       }, 5500);
       return () => clearTimeout(timer);
     }
-  }, [commandNote]);
+  }, [commandNote, pendingAction]);
 
-  const activeText = pendingAction ? "Executing command…" : commandNote;
+  const activeText = pendingAction ? "Waiting for vehicle confirmation…" : commandNote;
   const isVisible = Boolean(activeText && (!dismissed || pendingAction));
 
   return (
