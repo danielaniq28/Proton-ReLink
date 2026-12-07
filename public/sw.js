@@ -1,4 +1,4 @@
-const VERSION = "relink-v2";
+const VERSION = "relink-v3";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
@@ -6,7 +6,10 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key)))).then(() => self.clients.claim()),
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()),
   );
 });
 
@@ -50,14 +53,21 @@ self.addEventListener("fetch", (event) => {
   // Keep all live telemetry, auth, garage, and shortcut APIs network-only
   if (url.pathname.startsWith("/api/")) return;
 
-  // Immutable hashed Next.js static bundles -> instant cache-first
-  if (url.pathname.startsWith("/_next/static/")) {
-    event.respondWith(cacheFirst(event.request));
+  // Next.js internal assets: only cache-first truly content-hashed production bundles,
+  // never cache unhashed dev chunks (e.g. /_next/static/chunks/app/layout.js)
+  if (url.pathname.startsWith("/_next/")) {
+    const isHashedStatic =
+      url.pathname.startsWith("/_next/static/") &&
+      /[.-][0-9a-f]{8,}\./i.test(url.pathname) &&
+      !url.searchParams.has("v");
+    if (isHashedStatic) {
+      event.respondWith(cacheFirst(event.request));
+    }
     return;
   }
 
-  // Local images, icons, fonts, and stylesheets -> stale-while-revalidate
-  if (url.pathname.match(/\.(png|jpg|jpeg|webp|svg|css|js|woff2)$/)) {
+  // Local static images, icons, and fonts -> stale-while-revalidate
+  if (url.pathname.match(/\.(png|jpg|jpeg|webp|svg|woff2)$/i)) {
     event.respondWith(staleWhileRevalidate(event.request));
   }
 });

@@ -2,22 +2,34 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { Activity, Download, Fan, Gauge, LocateFixed, LogOut, SlidersHorizontal } from "lucide-react";
+import type { Animation, Interaction } from "react-useanimations";
+import activity from "react-useanimations/lib/activity";
+import crosshair from "react-useanimations/lib/crosshair";
+import download from "react-useanimations/lib/download";
+import home from "react-useanimations/lib/home";
+import logOut from "react-useanimations/lib/logOut";
+import settings2 from "react-useanimations/lib/settings2";
+import wind from "react-useanimations/lib/wind";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
+import { AnimatedIcon } from "./animated-icon";
 import { DashboardNavProvider, useDashboardNav } from "./dashboard-nav";
 import { DashboardPanels } from "./dashboard-panels";
 import { VehicleProvider, useVehicle } from "./vehicle-provider";
-import { VehicleBanner } from "./vehicle-banner";
 import { SignOutSplash } from "./signout-splash";
 import { PWAInstallPrompt } from "./pwa-install-prompt";
 import { clearStoredCredentials } from "@/lib/local-store";
 
-const NAV = [
-  { href: "/dashboard", label: "Overview", icon: Gauge },
-  { href: "/dashboard/controls", label: "Controls", icon: SlidersHorizontal },
-  { href: "/dashboard/climate", label: "Climate", icon: Fan },
-  { href: "/dashboard/health", label: "Health", icon: Activity },
-  { href: "/dashboard/map", label: "Find", icon: LocateFixed },
+const NAV: Array<{
+  href: string;
+  label: string;
+  animation: Animation;
+  interaction: Interaction;
+}> = [
+  { href: "/dashboard", label: "Overview", animation: home, interaction: "hover" },
+  { href: "/dashboard/controls", label: "Controls", animation: settings2, interaction: "hover-replay" },
+  { href: "/dashboard/climate", label: "Climate", animation: wind, interaction: "hover-replay" },
+  { href: "/dashboard/health", label: "Health", animation: activity, interaction: "hover-loop" },
+  { href: "/dashboard/map", label: "Find", animation: crosshair, interaction: "hover-replay" },
 ];
 
 function intercept(event: MouseEvent<HTMLAnchorElement>, href: string, go: (href: string) => void) {
@@ -151,7 +163,6 @@ function MobileNav() {
             />
           ) : null}
           {NAV.map((item, itemIndex) => {
-            const Icon = item.icon;
             const active = itemIndex === shown;
             const fontSize = itemIndex === 1 || itemIndex === 3 ? "text-[9px]" : "text-[10px]";
             return (
@@ -175,7 +186,12 @@ function MobileNav() {
                 }}
                 className={`relative z-20 flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-1.5 uppercase transition-colors cursor-pointer ${active ? "text-white" : "text-zinc-400"}`}
               >
-                <Icon className="relative h-5 w-5 shrink-0" />
+                <AnimatedIcon
+                  animation={item.animation}
+                  interaction={item.interaction}
+                  size={20}
+                  className="relative"
+                />
                 <span className={`relative block w-full text-center leading-none tracking-normal truncate px-0.5 ${fontSize}`}>
                   {item.label}
                 </span>
@@ -306,7 +322,6 @@ function Frame() {
             <nav className="flex w-full flex-1 flex-col items-center gap-2 px-1.5">
               {NAV.map((item) => {
                 const active = path === item.href;
-                const Icon = item.icon;
                 return (
                   <button
                     key={item.href}
@@ -322,7 +337,12 @@ function Frame() {
                         transition={{ type: "spring", stiffness: 700, damping: 42, mass: 0.4 }}
                       />
                     ) : null}
-                    <Icon className="relative h-5 w-5" />
+                    <AnimatedIcon
+                      animation={item.animation}
+                      interaction={item.interaction}
+                      size={20}
+                      className="relative"
+                    />
                     <span className="relative">{item.label}</span>
                   </button>
                 );
@@ -340,7 +360,7 @@ function Frame() {
                 aria-label="Install App"
                 className="mx-1.5 mb-1.5 flex w-[calc(100%-0.75rem)] flex-col items-center gap-1 rounded-xl px-1 py-2 text-[10px] tracking-wide text-zinc-400 uppercase hover:bg-white/5 hover:text-cyan-300 cursor-pointer transition-colors"
               >
-                <Download className="h-4 w-4 text-cyan-400" />
+                <AnimatedIcon animation={download} interaction="hover-replay" size={16} className="text-cyan-400" />
                 <span>Install</span>
               </button>
             ) : null}
@@ -351,7 +371,7 @@ function Frame() {
               aria-label="Sign out"
               className="mx-1.5 flex w-[calc(100%-0.75rem)] flex-col items-center gap-1 rounded-xl px-1 py-2 text-[10px] tracking-wide text-zinc-500 uppercase hover:bg-white/5 hover:text-white disabled:opacity-50 cursor-pointer transition-colors"
             >
-              <LogOut className="h-4 w-4" />
+              <AnimatedIcon animation={logOut} interaction="hover-replay" size={16} />
               <span>Sign out</span>
             </button>
           </aside>
@@ -425,7 +445,7 @@ function Frame() {
                     aria-label="Install App"
                     className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2 sm:px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-all cursor-pointer active:scale-95 shadow-sm"
                   >
-                    <Download className="h-3 w-3 text-cyan-400" />
+                    <AnimatedIcon animation={download} interaction="hover-replay" size={14} className="text-cyan-400" />
                     <span className="hidden xs:inline">Install</span>
                   </button>
                 ) : null}
@@ -437,7 +457,7 @@ function Frame() {
                   aria-label="Sign out"
                   className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/[0.08] hover:text-white transition-all cursor-pointer disabled:opacity-50 active:scale-95 shadow-sm"
                 >
-                  <LogOut className="h-3 w-3 text-zinc-400" />
+                  <AnimatedIcon animation={logOut} interaction="hover-replay" size={14} className="text-zinc-400" />
                   <span>{signingOut ? "Signing out…" : "Sign out"}</span>
                 </button>
               </div>

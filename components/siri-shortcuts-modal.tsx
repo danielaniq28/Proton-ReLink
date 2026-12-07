@@ -2,28 +2,30 @@
 
 import { useEffect, useState } from "react";
 import {
-  Check,
   ChevronDown,
-  Copy,
   Flame,
   Globe,
-  HelpCircle,
   KeyRound,
   Lightbulb,
   Loader2,
   Lock,
   Mic,
-  Play,
   Power,
   Smartphone,
   Sparkles,
   Unlock,
   Volume2,
   Watch,
-  X,
   Zap,
 } from "lucide-react";
+import checkmark from "react-useanimations/lib/checkmark";
+import copy from "react-useanimations/lib/copy";
+import help from "react-useanimations/lib/help";
+import loading2 from "react-useanimations/lib/loading2";
+import plusToX from "react-useanimations/lib/plusToX";
+import zap from "react-useanimations/lib/zap";
 import { motion, AnimatePresence } from "framer-motion";
+import { AnimatedIcon } from "./animated-icon";
 import type { Vehicle } from "@/lib/types";
 
 type Props = {
@@ -266,7 +268,7 @@ export function SiriShortcutsModal({ open, onClose, vehicle, initialTab = "actio
               className="rounded-full p-2 text-zinc-400 hover:text-white hover:bg-white/10 transition shrink-0 cursor-pointer"
               aria-label="Close dialog"
             >
-              <X className="h-5 w-5" />
+              <AnimatedIcon animation={plusToX} interaction="click-toggle" active size={18} />
             </button>
           </div>
 
@@ -290,7 +292,7 @@ export function SiriShortcutsModal({ open, onClose, vehicle, initialTab = "actio
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+              <AnimatedIcon animation={help} interaction="hover-loop" size={14} />
               <span>How-To Guide</span>
             </button>
           </div>
@@ -338,8 +340,9 @@ export function SiriShortcutsModal({ open, onClose, vehicle, initialTab = "actio
                     <button
                       onClick={() => setTestResult(null)}
                       className="text-zinc-400 hover:text-white p-1 cursor-pointer"
+                      aria-label="Dismiss result"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <AnimatedIcon animation={plusToX} interaction="click-toggle" active size={14} />
                     </button>
                   </motion.div>
                 )}
@@ -388,9 +391,9 @@ export function SiriShortcutsModal({ open, onClose, vehicle, initialTab = "actio
                             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.1] px-2.5 py-1.5 text-xs font-semibold text-zinc-200 transition active:scale-95 disabled:opacity-50 cursor-pointer"
                           >
                             {isTesting ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-purple-400" />
+                              <AnimatedIcon animation={loading2} interaction="loop" autoplay triggerParent={false} size={14} className="text-purple-400" />
                             ) : (
-                              <Play className="h-3.5 w-3.5 text-emerald-400" />
+                              <AnimatedIcon animation={zap} interaction="hover-replay" size={14} className="text-emerald-400" />
                             )}
                             <span>{isTesting ? "Testing…" : "Test Siri"}</span>
                           </button>
@@ -404,7 +407,11 @@ export function SiriShortcutsModal({ open, onClose, vehicle, initialTab = "actio
                                 : "bg-white text-black hover:bg-zinc-200"
                             }`}
                           >
-                            {isCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                            {isCopied ? (
+                              <AnimatedIcon animation={checkmark} interaction="loop" loop={false} autoplay size={14} className="text-black" />
+                            ) : (
+                              <AnimatedIcon animation={copy} interaction="hover" size={14} className="text-black" />
+                            )}
                             <span>{isCopied ? "Copied!" : "Copy URL"}</span>
                           </button>
                         </div>
@@ -510,7 +517,11 @@ export function SiriShortcutsModal({ open, onClose, vehicle, initialTab = "actio
                       onClick={() => copyUrl("guide_block_url", getWebhookUrl(currentGuideConfig.action))}
                       className="shrink-0 flex items-center gap-1 rounded bg-white/[0.12] hover:bg-white/[0.2] px-2 py-0.5 text-[10px] text-white transition cursor-pointer"
                     >
-                      {copiedId === "guide_block_url" ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                      {copiedId === "guide_block_url" ? (
+                        <AnimatedIcon animation={checkmark} interaction="loop" loop={false} autoplay size={12} className="text-emerald-400" />
+                      ) : (
+                        <AnimatedIcon animation={copy} interaction="hover" size={12} />
+                      )}
                       <span>{copiedId === "guide_block_url" ? "Copied" : "Copy"}</span>
                     </button>
                   </div>
@@ -609,7 +620,11 @@ export function SiriShortcutsModal({ open, onClose, vehicle, initialTab = "actio
                         onClick={() => copyUrl("step3_url", getWebhookUrl(currentGuideConfig.action))}
                         className="flex items-center gap-1 rounded bg-white text-black px-2.5 py-1 text-[10px] font-semibold hover:bg-zinc-200 transition cursor-pointer shrink-0"
                       >
-                        {copiedId === "step3_url" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        {copiedId === "step3_url" ? (
+                          <AnimatedIcon animation={checkmark} interaction="loop" loop={false} autoplay size={12} className="text-black" />
+                        ) : (
+                          <AnimatedIcon animation={copy} interaction="hover" size={12} className="text-black" />
+                        )}
                         <span>{copiedId === "step3_url" ? "Copied" : "Copy URL"}</span>
                       </button>
                     </div>

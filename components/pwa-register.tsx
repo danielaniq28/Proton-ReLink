@@ -22,9 +22,26 @@ export function PwaRegister() {
       document.documentElement.classList.remove("standalone-ios");
     }
 
+    // Purge stale legacy caches from earlier service worker revisions
+    if ("caches" in window) {
+      void caches
+        .keys()
+        .then((keys) =>
+          Promise.all(
+            keys
+              .filter((key) => key.startsWith("relink-") && key !== "relink-v3")
+              .map((key) => caches.delete(key)),
+          ),
+        )
+        .catch(() => {});
+    }
+
     if (!("serviceWorker" in navigator)) return;
     navigator.serviceWorker
       .register("/sw.js", { scope: "/" })
+      .then((reg) => {
+        void reg.update().catch(() => {});
+      })
       .catch((err) => {
         // Service worker registration can fail in some strict iframe/preview setups
         console.warn("[PWA] Service worker registration notice:", err);

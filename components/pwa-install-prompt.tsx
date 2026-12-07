@@ -6,14 +6,14 @@ import {
   Download,
   Share,
   PlusSquare,
-  X,
-  Smartphone,
-  ChevronDown,
-  ChevronUp,
-  Sparkles,
-  ExternalLink,
   CheckCircle2,
 } from "lucide-react";
+import chevronDown from "react-useanimations/lib/chevronDown";
+import chevronUp from "react-useanimations/lib/chevronUp";
+import download from "react-useanimations/lib/download";
+import plusToX from "react-useanimations/lib/plusToX";
+import smartphone from "react-useanimations/lib/smartphone";
+import { AnimatedIcon } from "./animated-icon";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -198,7 +198,7 @@ export function PWAInstallPrompt() {
                 aria-label="Dismiss install prompt"
                 className="shrink-0 rounded-full p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <AnimatedIcon animation={plusToX} interaction="click-toggle" active size={16} />
               </button>
             </div>
 
@@ -218,12 +218,12 @@ export function PWAInstallPrompt() {
                       onClick={() => setExpandedGuide((curr) => !curr)}
                       className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-black transition-all hover:bg-zinc-200 active:scale-[0.98] cursor-pointer shadow-sm"
                     >
-                      <Sparkles className="h-3.5 w-3.5 text-black" />
+                      <AnimatedIcon animation={smartphone} interaction="hover-replay" size={15} className="text-black" />
                       <span>{expandedGuide ? "Hide How-To" : "How to Install (iOS)"}</span>
                       {expandedGuide ? (
-                        <ChevronUp className="h-3.5 w-3.5 ml-0.5 opacity-60" />
+                        <AnimatedIcon animation={chevronUp} interaction="hover-replay" size={14} className="ml-0.5 opacity-60 text-black" />
                       ) : (
-                        <ChevronDown className="h-3.5 w-3.5 ml-0.5 opacity-60" />
+                        <AnimatedIcon animation={chevronDown} interaction="hover-replay" size={14} className="ml-0.5 opacity-60 text-black" />
                       )}
                     </button>
                   ) : deferredPrompt ? (
@@ -232,7 +232,7 @@ export function PWAInstallPrompt() {
                       onClick={handleInstallClick}
                       className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-black transition-all hover:bg-zinc-200 active:scale-[0.98] cursor-pointer shadow-sm"
                     >
-                      <Download className="h-3.5 w-3.5 text-black" />
+                      <AnimatedIcon animation={download} interaction="hover-replay" size={15} className="text-black" />
                       <span>Install App Now</span>
                     </button>
                   ) : (
@@ -241,12 +241,12 @@ export function PWAInstallPrompt() {
                       onClick={() => setExpandedGuide((curr) => !curr)}
                       className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-black transition-all hover:bg-zinc-200 active:scale-[0.98] cursor-pointer shadow-sm"
                     >
-                      <Smartphone className="h-3.5 w-3.5 text-black" />
+                      <AnimatedIcon animation={smartphone} interaction="hover-replay" size={15} className="text-black" />
                       <span>{expandedGuide ? "Hide Steps" : "How to Add to Home Screen"}</span>
                       {expandedGuide ? (
-                        <ChevronUp className="h-3.5 w-3.5 ml-0.5 opacity-60" />
+                        <AnimatedIcon animation={chevronUp} interaction="hover-replay" size={14} className="ml-0.5 opacity-60 text-black" />
                       ) : (
-                        <ChevronDown className="h-3.5 w-3.5 ml-0.5 opacity-60" />
+                        <AnimatedIcon animation={chevronDown} interaction="hover-replay" size={14} className="ml-0.5 opacity-60 text-black" />
                       )}
                     </button>
                   )}

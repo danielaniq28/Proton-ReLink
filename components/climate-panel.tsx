@@ -1,9 +1,12 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronLeft, ChevronRight, Power } from "lucide-react";
+import chevronLeft from "react-useanimations/lib/chevronLeft";
+import chevronRight from "react-useanimations/lib/chevronRight";
+import power from "react-useanimations/lib/power";
 import { CLIMATE_MINUTES, clampClimateMinutes } from "@/lib/mock";
 import type { ControlAction, Telemetry } from "@/lib/types";
+import { AnimatedIcon } from "./animated-icon";
 
 const MIN_TEMP = 18;
 const MAX_TEMP = 31;
@@ -87,7 +90,7 @@ export function ClimatePanel({
               onClick={() => onTemp(temperature - 1)}
               className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full border border-sky-400/25 bg-sky-500/10 text-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.08)] transition-all hover:bg-sky-500/20 hover:border-sky-400/40 hover:text-sky-300 active:scale-95 disabled:opacity-20 disabled:pointer-events-none cursor-pointer"
             >
-              <ChevronLeft className="h-5 w-5 sm:h-6 sm:w-6" />
+              <AnimatedIcon animation={chevronLeft} interaction="hover-replay" size={22} />
             </button>
 
             {/* Strict Fixed Width Container to prevent any button shifting */}
@@ -104,7 +107,7 @@ export function ClimatePanel({
               onClick={() => onTemp(temperature + 1)}
               className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full border border-rose-500/25 bg-rose-500/10 text-rose-400 shadow-[0_0_15px_rgba(244,63,94,0.08)] transition-all hover:bg-rose-500/20 hover:border-rose-500/40 hover:text-rose-300 active:scale-95 disabled:opacity-20 disabled:pointer-events-none cursor-pointer"
             >
-              <ChevronRight className="h-5 w-5 sm:h-6 sm:w-6" />
+              <AnimatedIcon animation={chevronRight} interaction="hover-replay" size={22} />
             </button>
           </div>
           <p className="text-[10px] sm:text-xs tracking-[0.16em] text-zinc-500 uppercase shrink-0">18–31°C</p>
@@ -119,7 +122,7 @@ export function ClimatePanel({
                 : "border border-white/[0.08] bg-white/[0.06] text-zinc-300 hover:bg-white/[0.1] hover:text-white"
             }`}
           >
-            <Power className="h-4 w-4" strokeWidth={2} />
+            <AnimatedIcon animation={power} interaction="hover-replay" size={18} />
             <AnimatePresence mode="wait" initial={false}>
               <motion.span key={telemetry.climateOn ? "on" : "off"} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
                 {telemetry.climateOn ? "Air Conditioning On" : "Air Conditioning Off"}

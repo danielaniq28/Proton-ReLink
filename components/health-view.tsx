@@ -2,8 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { CalendarCheck, Check, Copy, ExternalLink } from "lucide-react";
+import { CalendarCheck } from "lucide-react";
+import calendar from "react-useanimations/lib/calendar";
+import checkmark from "react-useanimations/lib/checkmark";
+import copy from "react-useanimations/lib/copy";
+import externalLink from "react-useanimations/lib/externalLink";
 import { formatNumber } from "@/lib/format";
+import { AnimatedIcon } from "./animated-icon";
 import { useVehicle } from "./vehicle-provider";
 
 const TIRE_UNIT_STORAGE_KEY = "pl_tire_pressure_unit";
@@ -248,7 +253,11 @@ export function HealthView() {
                     aria-label="Copy Plate Number"
                     className="p-1 rounded-lg text-zinc-400 hover:text-white transition cursor-pointer hover:bg-white/10"
                   >
-                    {copiedField === "plate" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedField === "plate" ? (
+                      <AnimatedIcon animation={checkmark} interaction="loop" loop={false} autoplay size={15} className="text-emerald-400" />
+                    ) : (
+                      <AnimatedIcon animation={copy} interaction="hover" size={14} />
+                    )}
                   </button>
                 ) : null}
               </div>
@@ -265,7 +274,11 @@ export function HealthView() {
                   aria-label="Copy VIN"
                   className="p-1 rounded-lg text-zinc-400 hover:text-white transition cursor-pointer hover:bg-white/10 shrink-0"
                 >
-                  {copiedField === "vin" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedField === "vin" ? (
+                    <AnimatedIcon animation={checkmark} interaction="loop" loop={false} autoplay size={15} className="text-emerald-400" />
+                  ) : (
+                    <AnimatedIcon animation={copy} interaction="hover" size={14} />
+                  )}
                 </button>
               </div>
 
@@ -281,7 +294,11 @@ export function HealthView() {
                   aria-label="Copy Mileage"
                   className="p-1 rounded-lg text-zinc-400 hover:text-white transition cursor-pointer hover:bg-white/10"
                 >
-                  {copiedField === "mileage" ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedField === "mileage" ? (
+                    <AnimatedIcon animation={checkmark} interaction="loop" loop={false} autoplay size={15} className="text-emerald-400" />
+                  ) : (
+                    <AnimatedIcon animation={copy} interaction="hover" size={14} />
+                  )}
                 </button>
               </div>
             </div>
@@ -293,9 +310,9 @@ export function HealthView() {
               rel="noopener noreferrer"
               className="mt-1 flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-white text-xs sm:text-sm font-semibold text-black transition hover:bg-zinc-200 active:scale-[0.99] cursor-pointer shadow-md shadow-white/5"
             >
-              <CalendarCheck className="h-4 w-4 text-black" />
+              <AnimatedIcon animation={calendar} interaction="hover" size={16} className="text-black" />
               <span>Set service appointment</span>
-              <ExternalLink className="h-3.5 w-3.5 opacity-60 ml-0.5" />
+              <AnimatedIcon animation={externalLink} interaction="hover-replay" size={15} className="opacity-70 ml-0.5 text-black" />
             </a>
           </div>
         </motion.section>

@@ -2,7 +2,11 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, Loader2, Lock, Phone } from "lucide-react";
+import { Lock, Phone } from "lucide-react";
+import arrowRight from "react-useanimations/lib/arrowRight";
+import loading2 from "react-useanimations/lib/loading2";
+import visibility2 from "react-useanimations/lib/visibility2";
+import { AnimatedIcon } from "./animated-icon";
 import {
   clearStoredCredentials,
   getStoredCredentials,
@@ -172,7 +176,13 @@ export function LoginScreen() {
                   onClick={() => setShow((value) => !value)}
                   className="absolute top-1/2 right-3 -translate-y-1/2 rounded-lg p-2 text-zinc-400 hover:text-white transition cursor-pointer"
                 >
-                  {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                  <AnimatedIcon
+                    animation={visibility2}
+                    interaction="click-toggle"
+                    active={show}
+                    knockoutColor="#0e0e12"
+                    size={20}
+                  />
                 </button>
               </div>
             </div>
@@ -192,7 +202,7 @@ export function LoginScreen() {
             {autoConnecting ? (
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-3.5 text-xs text-zinc-300">
                 <div className="flex items-center gap-2.5">
-                  <Loader2 className="h-4 w-4 animate-spin text-white shrink-0" />
+                  <AnimatedIcon animation={loading2} interaction="loop" autoplay triggerParent={false} size={16} className="text-white" />
                   <span>Auto-reconnecting to Proton…</span>
                 </div>
                 <button
@@ -217,7 +227,11 @@ export function LoginScreen() {
               className="mt-2 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-white text-base font-semibold text-black transition hover:bg-zinc-200 active:scale-[0.99] disabled:opacity-60 cursor-pointer shadow-lg shadow-white/5"
             >
               <span>{pending === "login" ? "Signing In…" : "Sign In"}</span>
-              <ArrowRight className="h-5 w-5" />
+              {pending === "login" ? (
+                <AnimatedIcon animation={loading2} interaction="loop" autoplay triggerParent={false} size={18} className="text-black" />
+              ) : (
+                <AnimatedIcon animation={arrowRight} interaction="hover-replay" size={20} className="text-black" />
+              )}
             </button>
           </form>
         </div>

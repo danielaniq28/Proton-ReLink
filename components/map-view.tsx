@@ -1,7 +1,10 @@
 "use client";
 
 import { motion } from "framer-motion";
+import navigation2 from "react-useanimations/lib/navigation2";
+import refreshCcw from "react-useanimations/lib/refreshCcw";
 import { formatDateTime } from "@/lib/format";
+import { AnimatedIcon } from "./animated-icon";
 import { useVehicle } from "./vehicle-provider";
 
 export function MapView() {
@@ -28,9 +31,10 @@ export function MapView() {
         <button
           type="button"
           onClick={() => void refresh()}
-          className="flex shrink-0 items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-300 transition-all hover:bg-white/[0.08] hover:text-white active:scale-95 cursor-pointer shadow-sm"
+          className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-300 transition-all hover:bg-white/[0.08] hover:text-white active:scale-95 cursor-pointer shadow-sm"
         >
-          Refresh
+          <AnimatedIcon animation={refreshCcw} interaction="hover-replay" size={14} />
+          <span>Refresh</span>
         </button>
       </div>
 
@@ -68,9 +72,10 @@ export function MapView() {
           target="_blank"
           rel="noreferrer"
           whileTap={{ scale: 0.98 }}
-          className="mt-3 flex h-12 w-full items-center justify-center rounded-2xl bg-white text-sm font-semibold text-black transition-all hover:bg-zinc-200 active:scale-[0.98] shadow-sm cursor-pointer"
+          className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-semibold text-black transition-all hover:bg-zinc-200 active:scale-[0.98] shadow-sm cursor-pointer"
         >
-          Open directions in Google Maps
+          <AnimatedIcon animation={navigation2} interaction="hover-replay" size={17} className="text-black" />
+          <span>Open directions in Google Maps</span>
         </motion.a>
       </div>
 

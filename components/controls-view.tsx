@@ -2,8 +2,17 @@
 
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AirVent, DoorClosed, DoorOpen, LocateFixed, Lock, Power, RectangleHorizontal, Unlock, X } from "lucide-react";
+import type { Animation, Interaction } from "react-useanimations";
+import archive from "react-useanimations/lib/archive";
+import crosshair from "react-useanimations/lib/crosshair";
+import lock from "react-useanimations/lib/lock";
+import maximize2 from "react-useanimations/lib/maximize2";
+import maximizeMinimize from "react-useanimations/lib/maximizeMinimize";
+import plusToX from "react-useanimations/lib/plusToX";
+import power from "react-useanimations/lib/power";
+import wind from "react-useanimations/lib/wind";
 import type { ControlAction, Telemetry } from "@/lib/types";
+import { AnimatedIcon } from "./animated-icon";
 import { useVehicle } from "./vehicle-provider";
 
 type Tone = "ok" | "alert" | null;
@@ -16,7 +25,9 @@ type ControlItem = {
   detail: string;
   statusText: string;
   statusDot: StatusDot;
-  icon: typeof Lock;
+  animation: Animation;
+  interaction: Interaction;
+  active?: boolean;
   tone: Tone;
 };
 
@@ -31,7 +42,9 @@ function controlsFor(telemetry: Telemetry): Array<ControlItem> {
       detail: telemetry.locked ? "All doors locked" : "Doors unlocked",
       statusText: telemetry.locked ? "Locked" : "Unlocked",
       statusDot: telemetry.locked ? "green" : "amber",
-      icon: telemetry.locked ? Unlock : Lock,
+      animation: lock,
+      interaction: "click-toggle",
+      active: !telemetry.locked,
       tone: telemetry.locked ? "ok" : null,
     },
     {
@@ -41,7 +54,8 @@ function controlsFor(telemetry: Telemetry): Array<ControlItem> {
       detail: telemetry.engineOn ? "Engine running" : "Engine off",
       statusText: telemetry.engineOn ? "Running" : "Off",
       statusDot: telemetry.engineOn ? "amber" : "green",
-      icon: Power,
+      animation: power,
+      interaction: "hover-replay",
       tone: telemetry.engineOn ? null : "alert",
     },
     {
@@ -51,7 +65,8 @@ function controlsFor(telemetry: Telemetry): Array<ControlItem> {
       detail: "Horn & flashers",
       statusText: "Ready",
       statusDot: null,
-      icon: LocateFixed,
+      animation: crosshair,
+      interaction: "hover-replay",
       tone: null,
     },
     {
@@ -61,7 +76,8 @@ function controlsFor(telemetry: Telemetry): Array<ControlItem> {
       detail: telemetry.trunkOpen ? "Trunk open" : "Trunk closed",
       statusText: telemetry.trunkOpen ? "Open" : "Closed",
       statusDot: telemetry.trunkOpen ? "amber" : "green",
-      icon: telemetry.trunkOpen ? DoorClosed : DoorOpen,
+      animation: archive,
+      interaction: "hover",
       tone: telemetry.trunkOpen ? null : "ok",
     },
     {
@@ -75,7 +91,9 @@ function controlsFor(telemetry: Telemetry): Array<ControlItem> {
         : "Tap for vent or full open",
       statusText: isWindowActive ? (telemetry.windowsOpen ? "Open" : "Vented") : "Closed",
       statusDot: isWindowActive ? "amber" : "green",
-      icon: RectangleHorizontal,
+      animation: maximizeMinimize,
+      interaction: "click-toggle",
+      active: isWindowActive,
       tone: isWindowActive ? "alert" : "ok",
     },
   ];
@@ -89,7 +107,9 @@ type ConfirmPrompt = {
   description: string;
   confirmLabel: string;
   badgeText: string;
-  icon: typeof Lock;
+  animation: Animation;
+  interaction: Interaction;
+  active?: boolean;
 };
 
 export function ControlsView() {
@@ -121,7 +141,9 @@ export function ControlsView() {
         description: "Are you sure you want to unlock all doors? Anyone nearby will be able to enter the vehicle until it is locked again.",
         confirmLabel: "Unlock Doors",
         badgeText: "Vehicle Access",
-        icon: Unlock,
+        animation: lock,
+        interaction: "click-toggle",
+        active: true,
       });
       return;
     }
@@ -136,7 +158,8 @@ export function ControlsView() {
         description: "Are you sure you want to start the engine? Ensure the vehicle is parked safely in a well-ventilated outdoor location.",
         confirmLabel: "Start Engine",
         badgeText: "Engine Ignition",
-        icon: Power,
+        animation: power,
+        interaction: "hover-replay",
       });
       return;
     }
@@ -151,7 +174,8 @@ export function ControlsView() {
         description: "Are you sure you want to unlatch and open the tailgate? Ensure there is sufficient clearance behind the vehicle.",
         confirmLabel: "Open Trunk",
         badgeText: "Tailgate Unlatch",
-        icon: DoorOpen,
+        animation: archive,
+        interaction: "hover",
       });
       return;
     }
@@ -183,7 +207,6 @@ export function ControlsView() {
         </h2>
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-3">
           {actions.map((item, index) => {
-            const Icon = item.icon;
             const sending = item.id === "windows" ? isWindowPending : pendingAction === item.action;
             const isLastOdd = index === 4;
             return (
@@ -199,7 +222,12 @@ export function ControlsView() {
               >
                 <div className="flex w-full items-center justify-between">
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-200 transition-colors group-hover:bg-white/[0.12] group-hover:text-white">
-                    <Icon className="h-5 w-5" />
+                    <AnimatedIcon
+                      animation={item.animation}
+                      interaction={item.interaction}
+                      active={item.active}
+                      size={20}
+                    />
                   </span>
                   <div className="flex items-center gap-1.5">
                     {sending ? (
@@ -278,7 +306,7 @@ export function ControlsView() {
                   className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-zinc-400 hover:bg-white/[0.12] hover:text-white transition cursor-pointer"
                   aria-label="Close"
                 >
-                  <X className="h-4 w-4" />
+                  <AnimatedIcon animation={plusToX} interaction="click-toggle" active size={16} />
                 </button>
               </div>
 
@@ -294,7 +322,7 @@ export function ControlsView() {
                   className="group flex items-center gap-4 rounded-2xl border border-white/[0.08] bg-white/[0.04] p-4 text-left transition hover:border-white/[0.16] hover:bg-white/[0.08] active:scale-[0.99] cursor-pointer"
                 >
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-zinc-200 transition group-hover:bg-white/[0.14] group-hover:text-white">
-                    <AirVent className="h-5 w-5" />
+                    <AnimatedIcon animation={wind} interaction="hover-replay" size={20} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
@@ -319,7 +347,7 @@ export function ControlsView() {
                   className="group flex items-center gap-4 rounded-2xl border border-white/[0.08] bg-white/[0.04] p-4 text-left transition hover:border-white/[0.16] hover:bg-white/[0.08] active:scale-[0.99] cursor-pointer"
                 >
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/[0.08] text-zinc-200 transition group-hover:bg-white/[0.14] group-hover:text-white">
-                    <RectangleHorizontal className="h-5 w-5" />
+                    <AnimatedIcon animation={maximize2} interaction="hover-replay" size={20} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
@@ -381,7 +409,13 @@ export function ControlsView() {
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/[0.08] text-white">
-                    <confirmPrompt.icon className="h-5 w-5" />
+                    <AnimatedIcon
+                      animation={confirmPrompt.animation}
+                      interaction={confirmPrompt.interaction}
+                      active={confirmPrompt.active}
+                      triggerParent={false}
+                      size={20}
+                    />
                   </div>
                   <div>
                     <p className="text-[11px] font-semibold tracking-[0.16em] uppercase text-zinc-400">
@@ -398,7 +432,7 @@ export function ControlsView() {
                   className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.06] text-zinc-400 hover:bg-white/[0.12] hover:text-white transition cursor-pointer"
                   aria-label="Close"
                 >
-                  <X className="h-4 w-4" />
+                  <AnimatedIcon animation={plusToX} interaction="click-toggle" active size={16} />
                 </button>
               </div>
 
