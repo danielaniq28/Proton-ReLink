@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "crypto";
 import { listFromEnvelope, objectFromEnvelope, vehicleFromAtlas, vehicleFromLegacy } from "./normalize";
 import { clampClimateMinutes } from "./mock";
-import { getDefaultCarImage } from "./vehicle-art";
+import { getDefaultCarImage, isLikelyImageUrl } from "./vehicle-art";
 import type { ApiEnvelope, ControlAction, LoginEntity, Session, TelemetryBackend, Vehicle } from "./types";
 
 const LEGACY = process.env.PROTON_LEGACY_BASE ?? "https://app.acotech.my:8443";
@@ -220,28 +220,55 @@ async function atlasVehicles(session: Session): Promise<Vehicle[]> {
   return listFromEnvelope(payload).map(vehicleFromAtlas).filter((item): item is Vehicle => item != null);
 }
 
+function resolveBackendImageUrl(raw: unknown, base: string): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const resolved =
+    trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.startsWith("/vehicles/")
+      ? new URL(trimmed, base).toString()
+      : trimmed;
+  return isLikelyImageUrl(resolved) ? resolved : null;
+}
+
+function extractResourceUrl(payload: unknown, base: string): string | null {
+  const data = objectFromEnvelope(payload);
+  if (typeof data === "string") return resolveBackendImageUrl(data, base);
+  if (!data || typeof data !== "object") return null;
+  const record = data as Record<string, unknown>;
+  for (const key of ["url", "imageUrl", "fileUrl", "pictureUrl"]) {
+    const resolved = resolveBackendImageUrl(record[key], base);
+    if (resolved) return resolved;
+  }
+  return null;
+}
+
 async function graphicFor(session: Session, vehicle: Vehicle): Promise<string | null> {
-  if (vehicle.imageUrl) return vehicle.imageUrl;
+  const vehicleBase = vehicle.backend === "ecarx" ? LEGACY : ATLAS;
+  const directImage = resolveBackendImageUrl(vehicle.imageUrl, vehicleBase);
+  if (directImage) return directImage;
+
+  const atlasBody = JSON.stringify({
+    modelCode: vehicle.modelCode || vehicle.carType,
+    bodyColorCode: vehicle.bodyColorCode || "",
+    topColorCode: vehicle.topColorCode || null,
+    matCode: vehicle.matCode || "",
+    vin: vehicle.vin,
+  });
 
   // 1. Try ATLAS 45-degree isometric car picture (standard in Proton Link)
   try {
     const payload = await callProton(ATLAS, "/basic/model/bodyCode/queryFortyFiveColorPicture", session, {
       method: "POST",
-      body: JSON.stringify({
-        modelCode: vehicle.modelCode || vehicle.carType,
-        bodyColorCode: vehicle.bodyColorCode || "",
-        topColorCode: vehicle.topColorCode || null,
-        matCode: vehicle.matCode || "",
-        vin: vehicle.vin,
-      }),
+      body: atlasBody,
     });
-    const data = objectFromEnvelope(payload) as { url?: string; md5?: string } | null;
-    if (data?.url) return data.url;
+    const url = extractResourceUrl(payload, ATLAS);
+    if (url) return url;
   } catch {
     /* forty-five degree picture optional */
   }
 
-  // 2. Try ATLAS body picture list
+  // 2. Try ATLAS body picture list (preferring active status entries)
   try {
     const payload = await callProton(ATLAS, "/basic/mat/model/bodyPictureList", session, {
       method: "POST",
@@ -252,28 +279,47 @@ async function graphicFor(session: Session, vehicle: Vehicle): Promise<string | 
         topColorCode: vehicle.topColorCode || null,
       }),
     });
-    const data = objectFromEnvelope(payload) as { fileUrls?: Array<{ url?: string }> } | null;
-    const url = data?.fileUrls?.find((file) => file.url)?.url;
+    const data = objectFromEnvelope(payload) as { fileUrls?: Array<{ url?: string; status?: boolean }> } | null;
+    const files = Array.isArray(data?.fileUrls) ? data.fileUrls : [];
+    const activeFile = files.find((file) => file.status !== false && resolveBackendImageUrl(file.url, ATLAS));
+    const anyFile = activeFile ?? files.find((file) => resolveBackendImageUrl(file.url, ATLAS));
+    const url = resolveBackendImageUrl(anyFile?.url, ATLAS);
     if (url) return url;
   } catch {
     /* factory render is optional */
   }
 
-  // 3. Try LEGACY model image
+  // 3. Try ATLAS overhead / control car picture
+  try {
+    const payload = await callProton(ATLAS, "/basic/model/bodyCode/queryControlColorPicture", session, {
+      method: "POST",
+      body: atlasBody,
+    });
+    const url = extractResourceUrl(payload, ATLAS);
+    if (url) return url;
+  } catch {
+    /* overhead picture optional */
+  }
+
+  // 4. Try LEGACY model image
   try {
     const query = new URLSearchParams({ vin: vehicle.vin, isPage: "false" });
     const pics = await callProton(LEGACY, `/app/v1/vehicle/modelImage?${query.toString()}`, session);
     const list = listFromEnvelope(pics);
-    const first = list.find((item) => {
-      const record = item as { imageUrl?: string };
-      return Boolean(record?.imageUrl);
-    }) as { imageUrl?: string } | undefined;
-    if (first?.imageUrl) return first.imageUrl;
+    for (const item of list) {
+      const record = item as { imageUrl?: string; url?: string } | null;
+      const url = resolveBackendImageUrl(record?.imageUrl ?? record?.url, LEGACY);
+      if (url) return url;
+    }
   } catch {
     /* picture catalog is optional */
   }
 
-  // 4. Fall back to curated authentic image for the specific model and color
+  // 5. Try secondary vehicleModelUrl / carResourcePath only if it resolves to a valid image
+  const secondaryImage = resolveBackendImageUrl(vehicle.fallbackImageUrl, vehicleBase);
+  if (secondaryImage) return secondaryImage;
+
+  // 6. Fall back to curated local image for the specific model and color
   const fallback = getDefaultCarImage(vehicle.carType, vehicle.colorName);
   if (fallback) return fallback;
 

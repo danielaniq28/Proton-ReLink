@@ -1,5 +1,6 @@
 import { extractCarType } from "./car-type";
 import { resolveProtonColorName } from "./color";
+import { isLikelyImageUrl } from "./vehicle-art";
 import type { Telemetry, Vehicle } from "./types";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -36,17 +37,27 @@ function flagOn(value: unknown): boolean | null {
   return null;
 }
 
+function firstImageUrl(candidates: Array<unknown>): string | null {
+  for (const candidate of candidates) {
+    const val = str(candidate);
+    if (isLikelyImageUrl(val)) return val;
+  }
+  return null;
+}
+
 function pickImage(record: Record<string, unknown>): string | null {
-  const direct =
-    str(record.imageUrl) ||
-    str(record.vehicleModelUrl) ||
-    str(record.pictureUrl) ||
-    str(record.carResourcePath) ||
-    str(record.modelPictureUrl) ||
-    str(record.coverImageUrl) ||
-    str(record.carPicture) ||
-    str(record.avatarUrl);
-  return direct || null;
+  return firstImageUrl([
+    record.imageUrl,
+    record.pictureUrl,
+    record.modelPictureUrl,
+    record.coverImageUrl,
+    record.carPicture,
+    record.avatarUrl,
+  ]);
+}
+
+function pickSecondaryImage(record: Record<string, unknown>): string | null {
+  return firstImageUrl([record.vehicleModelUrl, record.carResourcePath]);
 }
 
 export function extractPlate(record: Record<string, unknown>): string {
@@ -104,6 +115,7 @@ export function vehicleFromLegacy(raw: unknown): Vehicle | null {
     plate: extractPlate(record),
     colorName,
     imageUrl: pickImage(record),
+    fallbackImageUrl: pickSecondaryImage(record),
     carType,
     isDefault: record.isDefault === true,
     backend: "ecarx",
@@ -143,6 +155,7 @@ export function vehicleFromAtlas(raw: unknown): Vehicle | null {
     plate: extractPlate(record),
     colorName,
     imageUrl: pickImage(record),
+    fallbackImageUrl: pickSecondaryImage(record),
     carType,
     isDefault: record.isDefault === true,
     backend: "atlas",
@@ -161,6 +174,7 @@ export function mergeVehicles(primary: Vehicle[], extra: Vehicle[]): Vehicle[] {
       ...existing,
       ...vehicle,
       imageUrl: vehicle.imageUrl || existing.imageUrl,
+      fallbackImageUrl: vehicle.fallbackImageUrl || existing.fallbackImageUrl,
       plate: vehicle.plate || existing.plate,
       colorName: vehicle.colorName || existing.colorName,
       carType: vehicle.carType !== "PROTON" ? vehicle.carType : existing.carType,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getDefaultCarImage, sanitizeCarImageUrl } from "@/lib/vehicle-art";
+import { buildVehicleImageProxyUrl, getDefaultCarImage, sanitizeCarImageUrl } from "@/lib/vehicle-art";
 
 type Props = {
   carType: string;
@@ -12,19 +12,25 @@ type Props = {
 };
 
 export function CarGraphic({ carType, imageUrl, className, colorName }: Props) {
+  const [proxyAttempted, setProxyAttempted] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [fallbackError, setFallbackError] = useState(false);
 
   useEffect(() => {
+    setProxyAttempted(false);
     setImageError(false);
     setFallbackError(false);
   }, [imageUrl, carType, colorName]);
 
   const sanitized = sanitizeCarImageUrl(imageUrl);
+  const proxyUrl =
+    sanitized && /^https:\/\//i.test(sanitized) ? buildVehicleImageProxyUrl(sanitized) : null;
+  const backendSrc = proxyAttempted && proxyUrl ? proxyUrl : sanitized;
+
   const curatedFallback = getDefaultCarImage(carType, colorName);
   const activeImage =
-    !imageError && sanitized
-      ? sanitized
+    !imageError && backendSrc
+      ? backendSrc
       : !fallbackError && curatedFallback
       ? curatedFallback
       : null;
@@ -35,9 +41,14 @@ export function CarGraphic({ carType, imageUrl, className, colorName }: Props) {
         <img
           src={activeImage}
           alt={`${carType} vehicle`}
+          referrerPolicy="no-referrer"
           onError={() => {
-            if (activeImage === sanitized) {
-              setImageError(true);
+            if (!imageError && backendSrc && activeImage === backendSrc) {
+              if (!proxyAttempted && proxyUrl) {
+                setProxyAttempted(true);
+              } else {
+                setImageError(true);
+              }
             } else {
               setFallbackError(true);
             }

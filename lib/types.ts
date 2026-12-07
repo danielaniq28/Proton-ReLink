@@ -21,6 +21,7 @@ export type Vehicle = {
   plate: string;
   colorName: string;
   imageUrl: string | null;
+  fallbackImageUrl?: string | null;
   carType: string;
   isDefault: boolean;
   backend: TelemetryBackend;

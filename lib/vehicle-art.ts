@@ -4,6 +4,23 @@
  * for Proton models (S70, X70, X50, etc.) across various colors.
  */
 
+const NON_IMAGE_EXTENSIONS = /\.(zip|rar|7z|tar|gz|glb|gltf|obj|fbx|dae|bundle|pak|json|xml|txt|bin|html|htm|js|css)$/i;
+
+export function isLikelyImageUrl(url?: string | null): boolean {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed === "null" || trimmed === "undefined" || trimmed === "--") return false;
+
+  const cleanPath = trimmed.split("?")[0].split("#")[0];
+  if (NON_IMAGE_EXTENSIONS.test(cleanPath)) return false;
+
+  return /^(https?:\/\/|\/\/|\/)/i.test(trimmed);
+}
+
+export function buildVehicleImageProxyUrl(url: string): string {
+  return `/api/vehicles/image?url=${encodeURIComponent(url.trim())}`;
+}
+
 export function getDefaultCarImage(carType?: string | null, colorName?: string | null): string | null {
   const model = (carType || "").toUpperCase();
   const color = (colorName || "").toLowerCase();
@@ -28,12 +45,18 @@ export function getDefaultCarImage(carType?: string | null, colorName?: string |
 }
 
 export function sanitizeCarImageUrl(url?: string | null): string | null {
-  if (!url || typeof url !== "string") return null;
-  const trimmed = url.trim();
-  if (!trimmed || trimmed === "null" || trimmed === "undefined" || trimmed === "--") return null;
-  // Upgrade insecure HTTP links from ACO Tech / Proton domains to HTTPS to prevent mixed-content blocking
-  if (trimmed.startsWith("http://") && (trimmed.includes("acotech.my") || trimmed.includes("proton"))) {
-    return trimmed.replace(/^http:\/\//i, "https://");
+  if (!isLikelyImageUrl(url)) return null;
+  const trimmed = url!.trim();
+
+  if (trimmed.startsWith("//")) {
+    return `https:${trimmed}`;
   }
+
+  // Route insecure HTTP links through the authenticated server image proxy to prevent
+  // browser mixed-content blocking across any CDN (Alibaba OSS, ECARX, ACO Tech, etc.)
+  if (/^http:\/\//i.test(trimmed)) {
+    return buildVehicleImageProxyUrl(trimmed);
+  }
+
   return trimmed;
 }
