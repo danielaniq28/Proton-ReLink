@@ -111,34 +111,56 @@ export function Overview() {
   ];
   const tone = rangeTone(telemetry.rangeKm, fuelPercent);
 
+  const anyDoorOpen = Boolean(
+    telemetry.doorsOpen?.fl ||
+      telemetry.doorsOpen?.fr ||
+      telemetry.doorsOpen?.rl ||
+      telemetry.doorsOpen?.rr,
+  );
+  const isWindowsClosed = !telemetry.windowsOpen && !telemetry.windowsVent;
+  const isLockedAndSecure = Boolean(
+    telemetry.locked &&
+      !anyDoorOpen &&
+      !telemetry.trunkOpen &&
+      !telemetry.hoodOpen &&
+      isWindowsClosed,
+  );
+
+  const securityIssues: string[] = [];
+  if (!telemetry.locked) securityIssues.push("Doors unlocked");
+  if (anyDoorOpen) securityIssues.push("Door ajar");
+  if (telemetry.trunkOpen) securityIssues.push("Trunk open");
+  if (telemetry.hoodOpen) securityIssues.push("Hood open");
+  if (telemetry.windowsOpen) securityIssues.push("Windows open");
+  else if (telemetry.windowsVent) securityIssues.push("Windows vented");
+
   return (
     <div className="flex w-full flex-col gap-4 sm:gap-6">
-      {/* 1. TOP: Vehicle Hero Card with Range Arc and Car Photo */}
+      {/* 1. TOP: Vehicle Hero Card with Security Status, Range Arc and Car Photo */}
       <section className="relative overflow-hidden rounded-[28px] border border-white/[0.08] bg-gradient-to-b from-white/[0.05] to-transparent px-4 pt-5 pb-4 sm:px-6 sm:pt-6">
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <p className="truncate text-[11px] tracking-[0.16em] text-zinc-400 uppercase font-semibold">
-                {resolveProtonColorName(vehicle.colorName, vehicle.carType) || "Proton"}
-              </p>
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold tracking-wide uppercase ${
-                  (telemetry.backend || vehicle.backend) === "atlas"
-                    ? "border border-amber-500/30 bg-amber-500/10 text-amber-300"
-                    : "border border-cyan-500/30 bg-cyan-500/10 text-cyan-300"
+                className={`h-2 w-2 rounded-full shrink-0 ${
+                  isLockedAndSecure
+                    ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.65)]"
+                    : "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.65)] animate-pulse"
                 }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    (telemetry.backend || vehicle.backend) === "atlas" ? "bg-amber-400" : "bg-cyan-400"
-                  }`}
-                />
-                {(telemetry.backend || vehicle.backend) === "atlas" ? "ACO Tech · ATLAS" : "ECARX · Legacy"}
-              </span>
+              />
+              <p className="truncate text-[11px] tracking-[0.16em] text-zinc-400 uppercase font-semibold">
+                {isLockedAndSecure ? "Vehicle Status" : "Security Alert"}
+              </p>
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl text-white mt-0.5">{vehicle.carType}</h1>
-            <p className="mt-0.5 truncate text-xs sm:text-sm text-zinc-400">
-              {vehicle.plate || vehicle.vin}
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl text-white mt-0.5">
+              {isLockedAndSecure ? "All good" : telemetry.locked ? "Check vehicle" : "Unlocked"}
+            </h1>
+            <p
+              className={`mt-0.5 truncate text-xs sm:text-sm ${
+                isLockedAndSecure ? "text-emerald-400/90" : "text-amber-300/90"
+              }`}
+            >
+              {isLockedAndSecure ? "Locked and secure" : securityIssues.join(" · ")}
             </p>
           </div>
           <div className="relative shrink-0">
@@ -378,6 +400,40 @@ export function Overview() {
           ))}
         </section>
       </div>
+
+      {/* Vehicle Info (moved below Diagnostics & Stats) */}
+      <motion.section
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, delay: 0.1 }}
+        className="rounded-2xl border border-white/[0.08] bg-white/[0.04] p-4 sm:p-5"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="truncate text-[11px] tracking-[0.16em] text-zinc-400 uppercase font-semibold">
+              {resolveProtonColorName(vehicle.colorName, vehicle.carType) || "Proton"}
+            </p>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold tracking-wide uppercase ${
+                (telemetry.backend || vehicle.backend) === "atlas"
+                  ? "border border-amber-500/30 bg-amber-500/10 text-amber-300"
+                  : "border border-cyan-500/30 bg-cyan-500/10 text-cyan-300"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  (telemetry.backend || vehicle.backend) === "atlas" ? "bg-amber-400" : "bg-cyan-400"
+                }`}
+              />
+              {(telemetry.backend || vehicle.backend) === "atlas" ? "ACO Tech · ATLAS" : "ECARX · Legacy"}
+            </span>
+          </div>
+          <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl text-white mt-0.5">{vehicle.carType}</h2>
+          <p className="mt-0.5 truncate text-xs sm:text-sm text-zinc-400">
+            {vehicle.plate || vehicle.vin}
+          </p>
+        </div>
+      </motion.section>
 
       {/* 3. BOTTOM: Remote Control, Climate, Car Status, Find My Car Buttons */}
       <div>
