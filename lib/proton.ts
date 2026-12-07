@@ -37,11 +37,14 @@ function messageOf(payload: ApiEnvelope | null, fallback: string): string {
 
 function succeeded(payload: ApiEnvelope | null): boolean {
   if (!payload) return false;
+  if (payload.isSuccess === false) return false;
   if (payload.isSuccess === true) return true;
   const code = payload.code;
   if (code === 0 || code === 200 || code === "0" || code === "200" || code === "0000") return true;
-  if (payload.isSuccess === false) return false;
-  if (typeof code === "number" && code >= 400) return false;
+  if (code != null && code !== "") {
+    const numeric = Number(code);
+    if (Number.isFinite(numeric) && numeric >= 400) return false;
+  }
   return payload.originData != null || payload.data != null;
 }
 
@@ -88,6 +91,7 @@ async function callProton(
   session: Session | null,
   init: RequestInit = {},
   isRetry = false,
+  timeoutMs: number | null = 12_000,
 ): Promise<ApiEnvelope | null> {
   const headers = new Headers(init.headers);
   const atlas = base.includes("app-atlas");
@@ -130,7 +134,7 @@ async function callProton(
       ...init,
       headers,
       cache: "no-store",
-      signal: AbortSignal.timeout(12_000),
+      ...(timeoutMs != null ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "network error";
@@ -169,7 +173,7 @@ async function callProton(
         /* Session persistence if within request context */
       }
 
-      return callProton(base, path, session, init, true);
+      return callProton(base, path, session, init, true, timeoutMs);
     }
   }
 
@@ -401,8 +405,9 @@ export async function fetchStatusPayloads(
   session: Session,
   vin: string,
   backend: TelemetryBackend = "atlas",
+  includeFlow = true,
 ): Promise<{ legacy: unknown; atlas: unknown; flow: unknown }> {
-  const flowPromise = fetchVehicleFlow(session, vin);
+  const flowPromise = includeFlow ? fetchVehicleFlow(session, vin) : Promise.resolve(null);
   if (backend === "ecarx") {
     const legacy = await callProton(
       LEGACY,
@@ -450,18 +455,26 @@ export async function sendCommand(
     horn: { serviceKey: "RHL-HornAndLight" },
   };
   const command = bodies[action];
-  const payload = await callProton(ATLAS, "/iot/function/vehicleControl", session, {
-    method: "POST",
-    body: JSON.stringify({
-      vin,
-      scheduledTime: null,
-      endTime: null,
-      duration: command.duration ?? null,
-      parameters: command.parameters ?? null,
-      timerData: null,
-      serviceKey: command.serviceKey,
-    }),
-  });
+  const isClimate = action === "climate_on" || action === "climate_off";
+  const payload = await callProton(
+    ATLAS,
+    "/iot/function/vehicleControl",
+    session,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        vin,
+        scheduledTime: null,
+        endTime: null,
+        duration: command.duration ?? null,
+        parameters: command.parameters ?? null,
+        timerData: null,
+        serviceKey: command.serviceKey,
+      }),
+    },
+    false,
+    isClimate ? null : 12_000,
+  );
   if (!succeeded(payload)) {
     throw new ProtonError(messageOf(payload, "Command was not accepted"), 400);
   }
